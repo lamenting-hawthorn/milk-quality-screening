@@ -1,7 +1,11 @@
 import concurrent.futures
 import sqlite3
 
+import pytest
 from fastapi.testclient import TestClient
+
+from milkline_web.security import session_hash
+from milkline_web.service import DomainError, SessionContext
 
 
 def _approval_payload(draft, human_decision="Collect one controlled resample on the next shift."):
@@ -64,6 +68,9 @@ def test_approval_is_exactly_once_and_returns_same_receipt(app_harness):
     assert first.json()["data"]["actor_authenticated"] is False
     assert first.json()["data"]["report_id"] == "facility-alpha-2026-04"
     assert first.json()["data"]["run_id"] == run["run_id"]
+    assert first.json()["data"]["period"] == "2026-04"
+    assert first.json()["data"]["engine_version"] == run["engine_version"]
+    assert first.json()["data"]["methodology_version"] == run["methodology_version"]
     assert first.json()["data"]["evidence_version"] == case["evidence_version"]
     assert first.json()["data"]["rule_ids"]
     with sqlite3.connect(app_harness.settings.db_path) as connection:
@@ -220,6 +227,28 @@ def test_reset_revokes_old_cookie_and_removes_session_receipt(app_harness):
     with sqlite3.connect(app_harness.settings.db_path) as connection:
         assert connection.execute("SELECT COUNT(*) FROM case_decisions").fetchone()[0] == 0
         assert connection.execute("SELECT COUNT(*) FROM sessions WHERE revoked = 1").fetchone()[0] == 1
+
+
+def test_revoked_session_cannot_create_an_orphaned_draft(app_harness):
+    run = app_harness.validate_and_screen()
+    case = app_harness.first_case(run["run_id"])
+    raw_cookie = app_harness.client.cookies.get(app_harness.settings.cookie_name)
+    old_session = SessionContext(raw_cookie, session_hash(raw_cookie), app_harness.generation)
+    runtime = app_harness.client.app.state.runtime
+    assert runtime.database.reset_session(old_session.session_hash, old_session.generation, "replacement-session", 2)
+
+    with pytest.raises(DomainError, match="browser session changed"):
+        runtime.service.create_draft(
+            old_session,
+            "facility-alpha-2026-04",
+            case["case_id"],
+            run["run_id"],
+            case["evidence_version"],
+            "Collect one controlled resample.",
+        )
+
+    with sqlite3.connect(app_harness.settings.db_path) as connection:
+        assert connection.execute("SELECT COUNT(*) FROM pending_drafts WHERE session_hash = ?", (old_session.session_hash,)).fetchone()[0] == 0
 
 
 def test_direct_approval_without_capability_is_rejected(app_harness):

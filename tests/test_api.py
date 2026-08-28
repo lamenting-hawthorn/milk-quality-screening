@@ -63,6 +63,16 @@ def test_bootstrap_prunes_expired_session_rows(app_harness):
         assert connection.execute("SELECT 1 FROM sessions WHERE session_hash = ?", (hashed_session,)).fetchone() is None
 
 
+def test_report_catalog_exposes_invalid_sample_and_reviewed_state(app_harness):
+    initial = app_harness.client.get("/api/reports").json()["data"]
+    assert next(report for report in initial if report["report_id"] == "facility-alpha-invalid")["status"] == "invalid"
+    assert next(report for report in initial if report["report_id"] == "facility-alpha-2026-04")["status"] == "available"
+
+    app_harness.validate_and_screen()
+    reviewed = app_harness.client.get("/api/reports").json()["data"]
+    assert next(report for report in reviewed if report["report_id"] == "facility-alpha-2026-04")["status"] == "reviewed"
+
+
 def test_report_screening_and_bounded_case_filters(app_harness):
     run = app_harness.validate_and_screen()
 
@@ -119,6 +129,7 @@ def test_valid_report_with_no_cases_returns_explicit_non_safety_caution(app_harn
 
     assert response.status_code == 200
     assert response.json()["data"]["cases"] == []
+    assert response.json()["data"]["empty_reason"] == "none_in_run"
     assert "not proof of safety" in response.json()["data"]["notice"]
 
 
@@ -239,6 +250,27 @@ def test_duplicate_json_keys_fail_closed(app_harness):
 
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "INVALID_INPUT"
+
+
+@pytest.mark.parametrize("header_name", ["Host", "Origin", "X-CSRF-Token", "X-Session-Generation", "Content-Type"])
+def test_duplicate_security_headers_fail_closed(app_harness, header_name):
+    headers = [
+        ("Host", "testserver"),
+        ("Origin", app_harness.settings.public_origin),
+        ("X-CSRF-Token", app_harness.mutation_headers["X-CSRF-Token"]),
+        ("X-Session-Generation", app_harness.mutation_headers["X-Session-Generation"]),
+        ("Content-Type", "application/json"),
+    ]
+    headers.append((header_name, "attacker-controlled"))
+
+    response = app_harness.client.post(
+        "/api/reports/facility-alpha-2026-04/validate",
+        content="{}",
+        headers=headers,
+    )
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "INVALID_HEADERS"
 
 
 def test_deeply_nested_json_fails_closed(app_harness):

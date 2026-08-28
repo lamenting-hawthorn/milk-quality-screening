@@ -95,6 +95,7 @@ export interface CaseList {
   focus: "all" | "repeated_density";
   exclude_low_volume: boolean;
   cases: CaseSummary[];
+  empty_reason: "none_in_run" | "filtered" | null;
   notice: string;
 }
 
@@ -144,6 +145,9 @@ export interface Receipt {
   decision_id: string;
   report_id: string;
   run_id: string;
+  period: string;
+  engine_version: string;
+  methodology_version: string;
   case_id: string;
   case_version: number;
   evidence_version: string;
@@ -192,6 +196,8 @@ export interface WorkspaceState {
   run: ScreenRun | null;
   filters: Filters;
   cases: CaseSummary[];
+  caseNotice: string | null;
+  caseEmptyReason: "none_in_run" | "filtered" | null;
   selectedCaseIds: string[];
   evidence: Record<string, Evidence>;
   draft: Draft | null;

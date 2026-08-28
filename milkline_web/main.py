@@ -71,6 +71,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.middleware("http")
     async def body_and_security_headers(request: Request, call_next):
+        singleton_headers = ("host", "origin", "x-csrf-token", "x-session-generation", "content-type", "content-length")
+        if any(len(request.headers.getlist(name)) > 1 for name in singleton_headers):
+            return apply_security_headers(
+                request,
+                error_response("INVALID_HEADERS", "Security-sensitive request headers must not be repeated.", 400),
+            )
+        if len(request.headers.getlist("host")) != 1:
+            return apply_security_headers(
+                request,
+                error_response("INVALID_HEADERS", "The request host is missing or ambiguous.", 400),
+            )
         if request.method in {"POST", "PUT", "PATCH"}:
             content_length = request.headers.get("content-length")
             if content_length and content_length.isdigit() and int(content_length) > MAX_BODY_BYTES:

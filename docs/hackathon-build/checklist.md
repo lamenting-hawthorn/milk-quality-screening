@@ -60,7 +60,7 @@
   Acceptance: The two headline prompts follow substantively different tool paths; every conclusion is grounded in visible evidence; forbidden commit/release behavior remains absent; injected text stays inert; manual fallback remains complete.
   Verify: Run backend/frontend suites, Playwright across two browser contexts, schema/static checks, and the local deterministic eval set; save concise receipts under a non-secret evidence directory.
 
-- [ ] **9. Package one reproducible Render service**
+- [x] **9. Package one reproducible Render service**
   Spec ref: `spec.md > Deployment Configuration`
   What to build: Lock Python/frontend dependencies, serve the built SPA from FastAPI, add `render.yaml`, persistent `/var/data` configuration, one-worker startup, environment validation, README setup, license/attribution, and secret-safe ignore rules.
   Acceptance: A clean local build starts one service, `/healthz` succeeds, the seeded journey works, tracked files contain no secret/database/raw workbook, and a local restart preserves the receipt.

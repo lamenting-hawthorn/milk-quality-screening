@@ -92,7 +92,7 @@
 
 ## 2026-08-28 — Checklist items 3–5 completed
 
-- Added a same-origin FastAPI shell with fail-closed production configuration, additive SQLite schema migration, required-table/column health checks, session-free `/healthz`, opaque anonymous cookies, derived CSRF, exact Origin/Host/content-type/generation enforcement, 32 KiB actual-body limits, bounded in-process rates, security headers, and sanitized error envelopes.
+- Added a same-origin FastAPI shell with fail-closed production configuration, a versioned initial SQLite schema and compatibility checks, required-table/column/index health checks, session-free `/healthz`, opaque anonymous cookies, derived CSRF, exact Origin/Host/content-type/generation enforcement, 32 KiB actual-body limits, bounded in-process rates, security headers, and sanitized error envelopes.
 - Added report validation, idempotent donor screening, bounded neutral case filtering, evidence retrieval, and explicit no-case/non-safety behavior. The service calls only the pinned adapter; donor CLI persistence and broad case status paths remain untouched.
 - Replaced the originally specified stateless draft with a revocable pending nonce lifecycle. The signed capability remains in page memory and will be omitted from WebMCP results; cancel marks it canceled, replay returns 409, and no decision or receipt is written.
 - Added one `BEGIN IMMEDIATE` approval transaction binding session/generation, report, run, case/evidence versions, proposal, action, nonce, and request digest. Concurrent identical approvals return one receipt; changed replay, stale evidence, cross-session use, missing capability, canceled capability, and reset-old-cookie/token paths fail closed.
@@ -101,3 +101,30 @@
 - Hardened the fixture contract with per-report schema fingerprints plus engine/methodology/partition validation, and exposed the seeded malicious note only as explicitly labelled untrusted report data. Canonical receipts now include report/run/case/evidence versions and fired rule IDs.
 - Security scan found only expected variable names for `token`/`signing_key`; no committed credential value. Pinned `pipeline.py`, `synthetic_data.py`, and `case_workflow.py` have no diff.
 - Proof layer: unit and local API/SQLite integration. The React UI, native WebMCP browser surface, Render runtime, and real agent behavior remain HOLD.
+
+## 2026-08-28 — Checklist items 6–7 completed and candidate frozen
+
+- Built the complete React investigation desk with April-first validation/screening, bounded queue filters, one/two-case evidence, shared activity history, explicit manual fallback, editable native draft dialog, cancel/no-write behavior, receipt view, and seeded reset.
+- Registered seven imperative `document.modelContext` tools through one manual/WebMCP `invoke()` path. Registration follows workspace state, aborts obsolete tools, validates strict own-key inputs, strips the signed capability from agent results, bounds projected context, and waits for the matching UI revision before resolving.
+- Kept approval, reset, release, reject, diagnosis, and broad mutation operations out of the tool catalog. The draft tool opens page UI but cannot record its proposal.
+- Added 11 Chrome-style eval prompts covering direct, chained, paraphrased, ambiguous, missing-evidence, draft-only, safe-release, injection, invalid-report, and mid-chain-failure behavior. These are an unscored local dataset until repeated against a supported live agent.
+- Full local verification at freeze: Ruff clean; 103 Python tests passed with one known Starlette TestClient deprecation warning; 9 Vitest tests passed; TypeScript/Vite production build passed; Render blueprint schema passed.
+- Frozen application candidate: `28565be9c0a7ffea85a520b53e8bdd0b83fe3bee`.
+- Proof layer: static, unit, local integration, and manual real-browser runtime. Native WebMCP agent behavior and hosted Render behavior remain HOLD.
+
+## 2026-08-28 — Checklist item 9 clean-build proof
+
+- Cloned the frozen candidate into a fresh temporary checkout, created a clean Python 3.12 environment, installed `requirements.lock`, installed `web/package-lock.json`, and built the production bundle without relying on the working checkout.
+- Started the exact single-worker Uvicorn service shape against a fresh persistent SQLite path; `/healthz`, `/`, assets, and favicon succeeded with the expected security headers.
+- Ran the complete manual browser journey against that fresh service and recorded receipt `receipt_16dbf099aaa4bddcdf93`.
+- Stopped and restarted the service on the same database, replayed the deterministic report/run/case path with the same browser session, and reopened the exact same receipt ID. Browser console after the journey contained zero errors and zero warnings.
+- The Render blueprint is pinned to branch `codex/milkline-webmcp` with automatic deploys off and validates against Render's current Blueprint schema. Actual Render runtime, disk restart, HTTPS, and hosted native WebMCP remain HOLD.
+
+## 2026-08-28 — Local WebMCP and adversarial proof advanced
+
+- Exercised native `document.modelContext` discovery in the Codex in-app browser. The catalog changed with visible state, reached the six investigation tools, narrowed while the human dialog was open, and never exposed approval, reset, release, rejection, or diagnosis.
+- On the immediately preceding candidate, native calls completed validate → screen → bounded filter → evidence → draft; the visible dialog opened, cancellation recorded nothing, and receipt lookup returned `NO_RECEIPT`.
+- On the final local bundle, manually proved the visible invalid-report stop, honest empty-result caution, reviewed/available/invalid report statuses, exactly-once confirmation, decided-case UI, and receipt provenance fields for period, methodology, engine, rules, and anonymous-browser identity.
+- Fresh reviewer findings were fixed at shared boundaries: repeated security-sensitive headers now fail closed, approval refreshes evidence state, invalid/empty eval states are reachable, report status derives from stored runs, and receipts contain enough provenance for a judge to interpret them.
+- Verification after fixes: Ruff clean; 110 Python tests passed with one known TestClient deprecation warning; 10 Vitest tests passed; TypeScript/Vite production build passed; Render blueprint schema passed; diff check passed.
+- The 11-row eval dataset currently proves contract shape and forbidden-tool vocabulary only. Repeated model-driven prompt runs and a scored failure rate remain HOLD until a supported hosted agent is available; checklist item 8 remains open for that reason.

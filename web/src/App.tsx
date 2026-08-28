@@ -34,6 +34,8 @@ const initialState: WorkspaceState = {
   run: null,
   filters: { focus: "repeated_density", exclude_low_volume: true, limit: 2 },
   cases: [],
+  caseNotice: null,
+  caseEmptyReason: null,
   selectedCaseIds: [],
   evidence: {},
   draft: null,
@@ -219,6 +221,8 @@ export default function App() {
       validation: null,
       run: null,
       cases: [],
+      caseNotice: null,
+      caseEmptyReason: null,
       selectedCaseIds: [],
       evidence: {},
       receipt: null,
@@ -275,6 +279,9 @@ export default function App() {
       draft: null,
       receipt,
       cases: workspace.cases.map((item) => item.case_id === receipt.case_id ? { ...item, status: "DECIDED" } : item),
+      evidence: workspace.evidence[receipt.case_id]
+        ? { ...workspace.evidence, [receipt.case_id]: { ...workspace.evidence[receipt.case_id], status: "DECIDED", receipt_id: receipt.receipt_id } }
+        : workspace.evidence,
       revision: workspace.revision + 1,
       activity: [activity("manual", recovered ? "Recovered the recorded follow-up receipt" : "Recorded one browser-confirmed follow-up", "completed", receipt.case_id), ...workspace.activity].slice(0, 20),
     }));
@@ -372,7 +379,7 @@ export default function App() {
                 onClick={() => chooseReport(report.report_id)}
                 disabled={Boolean(state.busy || state.draft)}
               >
-                <span>{report.period}</span><strong>{report.label}</strong><small>{report.row_count} records</small>
+                <span>{report.period}</span><strong>{report.label}</strong><small>{report.row_count} records · {report.status}</small>
               </button>
             ))}
           </div>
@@ -441,7 +448,10 @@ export default function App() {
                 })}>Apply</button>
               </div>
               {!state.cases.length ? (
-                <EmptyPanel title="No cases loaded" body="Apply the current focus. An empty result is not proof of safety." />
+                <EmptyPanel
+                  title={state.caseEmptyReason === "none_in_run" ? "No screening cases" : state.caseEmptyReason === "filtered" ? "No matching review cases" : "No cases loaded"}
+                  body={state.caseNotice ?? "Apply the current focus. An empty result is not proof of safety."}
+                />
               ) : (
                 <div className="case-list">
                   {state.cases.map((reviewCase, index) => (
@@ -571,16 +581,20 @@ function applyOperation(
   if (operation === "list_reports") next.reports = response.data as Report[];
   if (operation === "validate_report") {
     next.validation = response.data as Validation;
-    next.run = null; next.cases = []; next.selectedCaseIds = []; next.evidence = {}; next.receipt = null;
+    next.run = null; next.cases = []; next.caseNotice = null; next.caseEmptyReason = null; next.selectedCaseIds = []; next.evidence = {}; next.receipt = null;
   }
   if (operation === "screen_report") {
     next.run = response.data as ScreenRun;
-    next.cases = []; next.selectedCaseIds = []; next.evidence = {}; next.receipt = null;
+    next.reports = state.reports.map((report) => report.report_id === input.report_id ? { ...report, status: "reviewed" } : report);
+    next.cases = []; next.caseNotice = null; next.caseEmptyReason = null; next.selectedCaseIds = []; next.evidence = {}; next.receipt = null;
   }
   if (operation === "list_cases") {
     const data = response.data as CaseList;
     next.filters = { focus: data.focus, exclude_low_volume: data.exclude_low_volume, limit: Number(input.limit) };
     next.cases = data.cases;
+    next.caseNotice = data.notice;
+    next.caseEmptyReason = data.empty_reason;
+    next.receipt = null;
     next.selectedCaseIds = data.cases.slice(0, 2).map((item) => item.case_id);
     next.evidence = Object.fromEntries(Object.entries(state.evidence).filter(([caseId]) => next.selectedCaseIds.includes(caseId)));
   }
@@ -590,7 +604,7 @@ function applyOperation(
     next.selectedCaseIds = state.selectedCaseIds.includes(data.case_id)
       ? state.selectedCaseIds
       : [...state.selectedCaseIds, data.case_id].slice(-2);
-    if (data.status === "DECIDED" && data.receipt_id) next.receipt = state.receipt;
+    if (state.receipt?.case_id !== data.case_id) next.receipt = null;
   }
   if (operation === "draft_case_followup") next.draft = response.data as Draft;
   if (operation === "get_case_receipt") next.receipt = response.data as Receipt;
@@ -731,7 +745,7 @@ function ReceiptCard({ receipt }: { receipt: Receipt }) {
   return <article className="receipt" aria-labelledby="receipt-title">
     <span className="receipt-seal" aria-hidden="true">✓</span>
     <div><small>Browser-confirmed receipt</small><h3 id="receipt-title">One follow-up recorded</h3><p>{receipt.human_decision}</p><code>{receipt.receipt_id}</code></div>
-    <dl><div><dt>Case</dt><dd>{receipt.case_id}</dd></div><div><dt>Rules</dt><dd>{receipt.rule_ids.join(" + ")}</dd></div><div><dt>Recorded</dt><dd>{new Date(receipt.recorded_at).toLocaleString()}</dd></div><div><dt>Identity</dt><dd>Anonymous browser action</dd></div></dl>
+    <dl><div><dt>Case</dt><dd>{receipt.case_id}</dd></div><div><dt>Period</dt><dd>{receipt.period}</dd></div><div><dt>Method</dt><dd>{receipt.methodology_version}</dd></div><div><dt>Engine</dt><dd>{receipt.engine_version}</dd></div><div><dt>Rules</dt><dd>{receipt.rule_ids.join(" + ")}</dd></div><div><dt>Recorded</dt><dd>{new Date(receipt.recorded_at).toLocaleString()}</dd></div><div><dt>Identity</dt><dd>Anonymous browser action</dd></div></dl>
   </article>;
 }
 

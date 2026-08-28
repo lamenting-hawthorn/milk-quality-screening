@@ -15,13 +15,13 @@ export function projectToolData(operation: ToolName, data: unknown): unknown {
     return { report_id, run_id, state, rows_reviewed, case_count, comparison_periods, methodology_version, engine_version, notice };
   }
   if (operation === "list_cases") {
-    const { report_id, run_id, focus, exclude_low_volume, cases, notice } = data as CaseList;
+    const { report_id, run_id, focus, exclude_low_volume, cases, empty_reason, notice } = data as CaseList;
     return {
       report_id, run_id, focus, exclude_low_volume,
       cases: cases.slice(0, 3).map(({ case_id, society_id, period, category, priority, reason, status, evidence_complete, evidence_version, low_volume }) => ({
         case_id, society_id, period, category, priority, reason: clip(reason), status, evidence_complete, evidence_version, low_volume,
       })),
-      notice,
+      empty_reason, notice,
     };
   }
   if (operation === "draft_case_followup") {
@@ -62,6 +62,9 @@ export function projectToolData(operation: ToolName, data: unknown): unknown {
       decision_id: receipt.decision_id,
       report_id: receipt.report_id,
       run_id: receipt.run_id,
+      period: receipt.period,
+      engine_version: receipt.engine_version,
+      methodology_version: receipt.methodology_version,
       case_id: receipt.case_id,
       case_version: receipt.case_version,
       evidence_version: receipt.evidence_version,

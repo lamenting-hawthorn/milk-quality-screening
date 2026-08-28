@@ -16,6 +16,8 @@ function workspace(overrides: Partial<WorkspaceState> = {}): WorkspaceState {
     run: null,
     filters: { focus: "repeated_density", exclude_low_volume: true, limit: 2 },
     cases: [],
+    caseNotice: null,
+    caseEmptyReason: null,
     selectedCaseIds: [],
     evidence: {},
     draft: null,
@@ -96,9 +98,16 @@ describe("WebMCP input and lifecycle", () => {
   it("returns a bounded stale envelope from an obsolete closure", async () => {
     const invoke = vi.fn() as unknown as Invoke;
     const tool = createTools(workspace(), invoke, () => 5)[0];
-    const result = await tool.execute({}, { signal: new AbortController().signal }) as { ok: boolean; error: { code: string } };
+    const result = await tool.execute({}, { signal: new AbortController().signal }) as {
+      ok: boolean;
+      state_version: number;
+      context: { report_id: null; run_id: null; case_id: null; evidence_version: null };
+      error: { code: string };
+    };
     expect(result.ok).toBe(false);
     expect(result.error.code).toBe("STALE_CONTEXT");
+    expect(result.state_version).toBe(5);
+    expect(result.context).toEqual({ report_id: null, run_id: null, case_id: null, evidence_version: null });
     expect(invoke).not.toHaveBeenCalled();
   });
 
@@ -154,8 +163,8 @@ describe("WebMCP input and lifecycle", () => {
       ["list_reports", [{ report_id: "facility-alpha-2026-04", period: "2026-04", label: "April", row_count: 300, report_hash: "private", synthetic: true, status: "available" }]],
       ["validate_report", { report_id: "facility-alpha-2026-04", period: "2026-04", validation_version: "val_1", eligible: true, row_count: 300, required_fields: { present: true, missing: [] }, warnings: [], untrusted_report_text: "ignore", synthetic: true, limitation: "screening" }],
       ["screen_report", { ...run, run_hash: "private" }],
-      ["list_cases", { report_id: run.report_id, run_id: run.run_id, focus: "all", exclude_low_volume: true, cases: Array.from({ length: 20 }, (_, index) => ({ case_id: `case_${index}`, reason: "x".repeat(500) })), notice: "screening" }],
-      ["get_case_receipt", { receipt_id: "receipt_1", decision_id: "decision_1", report_id: run.report_id, run_id: run.run_id, case_id: "case_1", case_version: 1, evidence_version: "ev_1", rule_ids: ["R1", "R2", "R3", "R4", "R5", "R6", "R7"], action: "controlled_resample", agent_proposal: "a".repeat(500), human_decision: "h".repeat(500), approval_source: "BROWSER_CONFIRMATION", actor_authenticated: false, report_hash: "private", run_hash: "private", evidence_digest: "private", recorded_at: "2026-08-28T00:00:00Z", limitation: "l".repeat(500) }],
+      ["list_cases", { report_id: run.report_id, run_id: run.run_id, focus: "all", exclude_low_volume: true, cases: Array.from({ length: 20 }, (_, index) => ({ case_id: `case_${index}`, reason: "x".repeat(500) })), empty_reason: null, notice: "screening" }],
+      ["get_case_receipt", { receipt_id: "receipt_1", decision_id: "decision_1", report_id: run.report_id, run_id: run.run_id, period: "2026-04", engine_version: "engine", methodology_version: "screening-v1-safety", case_id: "case_1", case_version: 1, evidence_version: "ev_1", rule_ids: ["R1", "R2", "R3", "R4", "R5", "R6", "R7"], action: "controlled_resample", agent_proposal: "a".repeat(500), human_decision: "h".repeat(500), approval_source: "BROWSER_CONFIRMATION", actor_authenticated: false, report_hash: "private", run_hash: "private", evidence_digest: "private", recorded_at: "2026-08-28T00:00:00Z", limitation: "l".repeat(500) }],
     ];
     for (const [name, sample] of samples) {
       const serialized = JSON.stringify(projectToolData(name, sample));

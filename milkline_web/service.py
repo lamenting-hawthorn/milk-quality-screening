@@ -54,8 +54,24 @@ class MilkLineService:
 
     def reports(self) -> list[dict[str, Any]]:
         reports = list_reports(self.fixture)
+        with self.database.connection() as connection:
+            reviewed = {
+                row["report_id"]
+                for row in connection.execute("SELECT DISTINCT report_id FROM analysis_runs").fetchall()
+            }
         for report in reports:
-            report["status"] = "available"
+            report["status"] = "reviewed" if report["report_id"] in reviewed else "available"
+        reports.append(
+            {
+                "report_id": self.invalid_report["report_id"],
+                "period": self.invalid_report["period"],
+                "label": "Malformed sample",
+                "row_count": 1,
+                "report_hash": digest(self.invalid_report),
+                "synthetic": True,
+                "status": "invalid",
+            }
+        )
         return reports
 
     def validate_report(self, report_id: str) -> dict[str, Any]:
@@ -202,13 +218,21 @@ class MilkLineService:
             }
             for case in cases[:limit]
         ]
+        empty_reason = "none_in_run" if not rows else "filtered" if not summaries else None
         return {
             "report_id": report_id,
             "run_id": run_id,
             "focus": focus,
             "exclude_low_volume": exclude_low_volume,
             "cases": summaries,
-            "notice": "No cases match these filters; this is not proof of safety." if not summaries else analysis_notice(),
+            "empty_reason": empty_reason,
+            "notice": (
+                "Screening found no review cases in this report; this is not proof of safety."
+                if empty_reason == "none_in_run"
+                else "No cases match these filters; this is not proof of safety."
+                if empty_reason == "filtered"
+                else analysis_notice()
+            ),
         }
 
     def case_evidence(self, session: SessionContext, report_id: str, run_id: str, case_id: str) -> dict[str, Any]:
@@ -259,6 +283,7 @@ class MilkLineService:
             "expires_at": (now + timedelta(minutes=10)).isoformat(),
         }
         with self.database.immediate_transaction() as connection:
+            self._require_current_session(connection, session)
             if connection.execute(
                 "SELECT 1 FROM case_decisions WHERE session_hash = ? AND case_id = ?",
                 (session.session_hash, case_id),
@@ -304,6 +329,7 @@ class MilkLineService:
         payload = self._verified_payload(session, case_id, capability)
         nonce_hash = hashlib.sha256(payload["nonce"].encode("utf-8")).hexdigest()
         with self.database.immediate_transaction() as connection:
+            self._require_current_session(connection, session)
             draft = connection.execute(
                 "SELECT status FROM pending_drafts WHERE draft_nonce_hash = ? AND session_hash = ?",
                 (nonce_hash, session.session_hash),
@@ -341,11 +367,14 @@ class MilkLineService:
             }
         )
         with self.database.immediate_transaction() as connection:
+            self._require_current_session(connection, session)
             existing = connection.execute(
                 """
-                SELECT decision.*, case_data.report_id, case_data.run_id, case_data.evidence_json
+                SELECT decision.*, case_data.report_id, case_data.run_id, case_data.evidence_json,
+                       run_data.engine_version, run_data.methodology_version
                 FROM case_decisions AS decision
                 JOIN review_cases AS case_data ON case_data.case_id = decision.case_id
+                JOIN analysis_runs AS run_data ON run_data.run_id = case_data.run_id
                 WHERE decision.session_hash = ? AND decision.draft_nonce_hash = ?
                 """,
                 (session.session_hash, nonce_hash),
@@ -423,9 +452,11 @@ class MilkLineService:
             )
             row = connection.execute(
                 """
-                SELECT decision.*, case_data.report_id, case_data.run_id, case_data.evidence_json
+                SELECT decision.*, case_data.report_id, case_data.run_id, case_data.evidence_json,
+                       run_data.engine_version, run_data.methodology_version
                 FROM case_decisions AS decision
                 JOIN review_cases AS case_data ON case_data.case_id = decision.case_id
+                JOIN analysis_runs AS run_data ON run_data.run_id = case_data.run_id
                 WHERE decision.decision_id = ?
                 """,
                 (decision_id,),
@@ -451,6 +482,15 @@ class MilkLineService:
         ):
             raise DomainError("DRAFT_STALE", "The draft belongs to a different session or case.", 409)
         return payload
+
+    @staticmethod
+    def _require_current_session(connection: sqlite3.Connection, session: SessionContext) -> None:
+        current = connection.execute(
+            "SELECT 1 FROM sessions WHERE session_hash = ? AND generation = ? AND revoked = 0 AND expires_at > ?",
+            (session.session_hash, session.generation, utc_now()),
+        ).fetchone()
+        if current is None:
+            raise DomainError("STALE_CONTEXT", "The browser session changed. Refresh before continuing.", 409)
 
     def _require_run(self, report_id: str, run_id: str) -> sqlite3.Row:
         with self.database.connection() as connection:
@@ -488,9 +528,11 @@ class MilkLineService:
         with self.database.connection() as connection:
             row = connection.execute(
                 """
-                SELECT decision.*, case_data.report_id, case_data.run_id, case_data.evidence_json
+                SELECT decision.*, case_data.report_id, case_data.run_id, case_data.evidence_json,
+                       run_data.engine_version, run_data.methodology_version
                 FROM case_decisions AS decision
                 JOIN review_cases AS case_data ON case_data.case_id = decision.case_id
+                JOIN analysis_runs AS run_data ON run_data.run_id = case_data.run_id
                 WHERE decision.session_hash = ? AND decision.case_id = ?
                 """,
                 (hashed_session, case_id),
@@ -507,6 +549,9 @@ class MilkLineService:
             "evidence_version": case["evidence_version"],
             "report_id": row["report_id"],
             "run_id": row["run_id"],
+            "period": case["period"],
+            "engine_version": row["engine_version"],
+            "methodology_version": row["methodology_version"],
             "rule_ids": case["evidence"]["rule_ids"],
             "action": "controlled_resample",
             "agent_proposal": row["agent_proposal"],

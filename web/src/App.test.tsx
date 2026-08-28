@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -15,9 +15,11 @@ const reviewCase = {
 };
 let loseApprovalResponse = false;
 let receiptRecorded = false;
+let emptyCases = false;
 
 const receipt = {
   receipt_id: "receipt_example", decision_id: "decision_example", report_id: report.report_id, run_id: "run_example",
+  period: "2026-04", engine_version: "milkline-screen-v1", methodology_version: "synthetic-method-v1",
   case_id: reviewCase.case_id, case_version: 1, evidence_version: reviewCase.evidence_version, rule_ids: ["R1", "R7"],
   action: "controlled_resample", agent_proposal: "Collect one controlled resample.",
   human_decision: "Collect one controlled resample.", approval_source: "BROWSER_CONFIRMATION", actor_authenticated: false,
@@ -35,6 +37,7 @@ beforeEach(() => {
   sessionStorage.clear();
   loseApprovalResponse = false;
   receiptRecorded = false;
+  emptyCases = false;
   Object.defineProperty(document, "modelContext", { configurable: true, value: undefined });
   vi.stubGlobal("confirm", vi.fn(() => true));
   vi.stubGlobal("fetch", vi.fn(async (rawUrl: string | URL | Request, options?: RequestInit) => {
@@ -55,7 +58,8 @@ beforeEach(() => {
     }, { report_id: report.report_id, run_id: "run_example" });
     if (url.startsWith("/api/cases?")) return success({
       report_id: report.report_id, run_id: "run_example", focus: "repeated_density", exclude_low_volume: true,
-      cases: [reviewCase], notice: "Screening only.",
+      cases: emptyCases ? [] : [reviewCase], empty_reason: emptyCases ? "filtered" : null,
+      notice: emptyCases ? "No cases match these filters; this is not proof of safety." : "Screening only.",
     }, { report_id: report.report_id, run_id: "run_example" });
     if (url.includes("/evidence?")) return success({
       ...reviewCase, case_version: 1, evidence_digest: "digest", society_name: "Synthetic Society 102",
@@ -97,7 +101,10 @@ async function reachEvidence(user: ReturnType<typeof userEvent.setup>) {
   await screen.findByText("Fired screening rules");
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 it("completes the manual journey with cancel-no-receipt then one browser-confirmed receipt", async () => {
   const user = userEvent.setup();
@@ -124,6 +131,8 @@ it("completes the manual journey with cancel-no-receipt then one browser-confirm
   await user.click(await screen.findByRole("button", { name: /Confirm controlled resample/i }));
   expect(await screen.findByText("One follow-up recorded")).toBeInTheDocument();
   expect(screen.getByText("receipt_example")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Open receipt" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Prepare controlled resample/i })).not.toBeInTheDocument();
 });
 
 it("reads the canonical receipt after an approval response is lost", async () => {
@@ -137,4 +146,18 @@ it("reads the canonical receipt after an approval response is lost", async () =>
   expect(await screen.findByText("One follow-up recorded")).toBeInTheDocument();
   expect(screen.getByText("receipt_example")).toBeInTheDocument();
   expect(screen.getByText("Recovered the recorded follow-up receipt")).toBeInTheDocument();
+});
+
+it("distinguishes an empty filter result from the not-yet-loaded queue", async () => {
+  emptyCases = true;
+  const user = userEvent.setup();
+  render(<App />);
+
+  await user.click(await screen.findByRole("button", { name: /Review April/i }));
+  await user.click(await screen.findByRole("button", { name: /Screen evidence/i }));
+  expect(await screen.findByText("No cases loaded")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Apply" }));
+
+  expect(await screen.findByText("No matching review cases")).toBeInTheDocument();
+  expect(screen.getByText("No cases match these filters; this is not proof of safety.")).toBeInTheDocument();
 });

@@ -170,7 +170,7 @@ export function createTools(
     annotations: annotations(descriptions[name].readOnly),
     execute: async (rawInput, { signal }) => {
       if (getRevision() !== capturedRevision) {
-        return toolError(name, state, "STALE_CONTEXT", "The visible MilkLine context changed.");
+        return toolError(name, state, "STALE_CONTEXT", "The visible MilkLine context changed.", getRevision(), true);
       }
       try {
         const input = validateInput(name, rawInput);
@@ -237,15 +237,15 @@ function invalidInput(): DOMException {
   return new DOMException("The tool input did not match the registered schema.", "DataError");
 }
 
-function toolError(name: ToolName, state: WorkspaceState, code: string, message: string) {
-  const caseId = state.selectedCaseIds[0] ?? null;
+function toolError(name: ToolName, state: WorkspaceState, code: string, message: string, stateVersion = state.revision, clearContext = false) {
+  const caseId = clearContext ? null : state.selectedCaseIds[0] ?? null;
   return {
     ok: false,
     tool: name,
-    state_version: state.revision,
+    state_version: stateVersion,
     context: {
-      report_id: state.selectedReportId || null,
-      run_id: state.run?.run_id ?? null,
+      report_id: clearContext ? null : state.selectedReportId || null,
+      run_id: clearContext ? null : state.run?.run_id ?? null,
       case_id: caseId,
       evidence_version: caseId ? state.evidence[caseId]?.evidence_version ?? null : null,
     },
