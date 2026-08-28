@@ -1,0 +1,33 @@
+services:
+  - type: web
+    name: milkline-webmcp
+    runtime: python
+    branch: codex/milkline-webmcp
+    plan: 0.5c-512mb
+    region: singapore
+    numInstances: 1
+    autoDeployTrigger: off
+    buildCommand: pip install -r requirements.lock && npm ci --prefix web && npm run build --prefix web
+    startCommand: uvicorn milkline_web.main:app --host 0.0.0.0 --port $PORT --workers 1
+    healthCheckPath: /healthz
+    disk:
+      name: milkline-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: MILKLINE_ENV
+        value: production
+      - key: MILKLINE_DB_PATH
+        value: /var/data/milkline.sqlite3
+      - key: MILKLINE_PUBLIC_ORIGIN
+        value: https://milkline-webmcp.onrender.com
+      - key: MILKLINE_SIGNING_KEY
+        generateValue: true
+      - key: MILKLINE_DEMO_RESET_ENABLED
+        value: "true"
+      - key: PYTHON_VERSION
+        value: 3.12.13
+      - key: NODE_VERSION
+        value: 24.14.1
+      - key: PYTHONUNBUFFERED
+        value: "1"

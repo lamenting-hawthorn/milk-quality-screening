@@ -54,7 +54,15 @@ class Settings:
         if self.environment not in {"development", "test", "production"}:
             raise ValueError("MILKLINE_ENV must be development, test, or production in lowercase.")
         parsed = urlparse(self.public_origin)
-        if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.path not in {"", "/"}:
+        if (
+            parsed.scheme not in {"http", "https"}
+            or not parsed.hostname
+            or parsed.path not in {"", "/"}
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.query
+            or parsed.fragment
+        ):
             raise ValueError("MILKLINE_PUBLIC_ORIGIN must be an origin without a path.")
         if len(self.signing_key.encode("utf-8")) < 32:
             raise ValueError("MILKLINE_SIGNING_KEY must contain at least 32 bytes.")
@@ -64,5 +72,6 @@ class Settings:
             if self.signing_key.startswith("development-only"):
                 raise ValueError("Production requires a generated MILKLINE_SIGNING_KEY.")
             persistent_root = Path("/var/data").resolve()
-            if self.db_path == persistent_root or persistent_root not in self.db_path.parents:
+            resolved_db_path = self.db_path.resolve()
+            if resolved_db_path == persistent_root or persistent_root not in resolved_db_path.parents:
                 raise ValueError("Production MILKLINE_DB_PATH must be under /var/data.")

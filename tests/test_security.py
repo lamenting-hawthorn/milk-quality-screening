@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from milkline_web.security import CapabilityError, sign_capability, verify_capability
+from milkline_web.security import CapabilityError, RateLimiter, sign_capability, verify_capability
 
 KEY = "test-signing-key-with-at-least-thirty-two-bytes"
 
@@ -75,6 +75,24 @@ def test_capability_expiry_cannot_precede_issue_time():
         verify_capability(sign_capability(payload, KEY), KEY)
 
 
+def test_capability_issue_time_cannot_exceed_clock_skew():
+    payload = valid_payload()
+    payload["issued_at"] = (datetime.now(UTC) + timedelta(minutes=5)).isoformat()
+    payload["expires_at"] = (datetime.now(UTC) + timedelta(minutes=6)).isoformat()
+
+    with pytest.raises(CapabilityError, match="lifetime"):
+        verify_capability(sign_capability(payload, KEY), KEY)
+
+
+def test_capability_remains_valid_during_its_signed_lifetime():
+    payload = valid_payload()
+    now = datetime.now(UTC)
+    payload["issued_at"] = (now - timedelta(minutes=5)).isoformat()
+    payload["expires_at"] = (now + timedelta(minutes=5)).isoformat()
+
+    assert verify_capability(sign_capability(payload, KEY), KEY) == payload
+
+
 def test_expired_capability_fails_closed():
     payload = valid_payload()
     payload["issued_at"] = (datetime.now(UTC) - timedelta(minutes=9)).isoformat()
@@ -90,3 +108,10 @@ def test_tampered_capability_signature_fails_closed():
 
     with pytest.raises(CapabilityError):
         verify_capability(tampered, KEY)
+
+
+def test_rate_limiter_has_a_fixed_key_ceiling():
+    limiter = RateLimiter()
+
+    assert all(limiter.allow(f"key-{index}", 1) for index in range(4096))
+    assert limiter.allow("one-key-too-many", 1) is False

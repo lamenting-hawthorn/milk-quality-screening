@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from fastapi import Depends, FastAPI, Header, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
 
 from milkline_web.config import Settings
 from milkline_web.db import Database
@@ -26,6 +29,7 @@ from milkline_web.security import RateLimiter, csrf_token, new_session_secret, s
 from milkline_web.service import DomainError, MilkLineService, SessionContext
 
 MAX_BODY_BYTES = 32 * 1024
+WEB_DIST = Path(__file__).resolve().parents[1] / "web" / "dist"
 
 
 @dataclass(frozen=True)
@@ -38,6 +42,8 @@ class Runtime:
 def create_app(settings: Settings | None = None) -> FastAPI:
     active_settings = settings or Settings.from_env()
     active_settings.validate()
+    if active_settings.production and not (WEB_DIST / "index.html").is_file():
+        raise RuntimeError("The MilkLine web build is missing.")
     database = Database(active_settings.db_path)
     database.initialize()
     if not database.health():
@@ -48,10 +54,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.runtime = runtime
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=active_settings.allowed_hosts)
 
-    def apply_security_headers(request: Request, response: JSONResponse):
+    def apply_security_headers(request: Request, response: Response):
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; "
-            "img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+            "img-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
         )
         response.headers["Permissions-Policy"] = "tools=(self), camera=(), microphone=(), geolocation=()"
         response.headers["X-Content-Type-Options"] = "nosniff"
@@ -72,20 +78,34 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     request,
                     error_response("INVALID_INPUT", "The request body is too large.", 413),
                 )
-            body = await request.body()
-            if len(body) > MAX_BODY_BYTES:
-                return apply_security_headers(
-                    request,
-                    error_response("INVALID_INPUT", "The request body is too large.", 413),
-                )
+            body = bytearray()
+            async for chunk in request.stream():
+                if len(body) + len(chunk) > MAX_BODY_BYTES:
+                    return apply_security_headers(
+                        request,
+                        error_response("INVALID_INPUT", "The request body is too large.", 413),
+                    )
+                body.extend(chunk)
+            request._body = bytes(body)
+            if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() == "application/json" and body:
+                try:
+                    json.loads(body, object_pairs_hook=_unique_object)
+                except (UnicodeDecodeError, ValueError, json.JSONDecodeError, RecursionError):
+                    return apply_security_headers(
+                        request,
+                        error_response("INVALID_INPUT", "The JSON request body is malformed or ambiguous.", 422),
+                    )
         response = await call_next(request)
         return apply_security_headers(request, response)
 
     @app.exception_handler(DomainError)
     async def handle_domain_error(request: Request, error: DomainError):
+        response = error_response(error.code, error.message, error.status_code, error.retryable)
+        if error.code == "RATE_LIMITED":
+            response.headers["Retry-After"] = "60"
         return apply_security_headers(
             request,
-            error_response(error.code, error.message, error.status_code, error.retryable),
+            response,
         )
 
     @app.exception_handler(RequestValidationError)
@@ -140,7 +160,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             fixture_ok = load_fixture().manifest["scenario_version"] == "milkline-v1"
         except FixtureError:
             fixture_ok = False
-        if not database.health() or not fixture_ok:
+        web_ready = not active_settings.production or (
+            (WEB_DIST / "index.html").is_file() and (WEB_DIST / "assets").is_dir()
+        )
+        if not database.health() or not fixture_ok or not web_ready:
             return JSONResponse({"ok": False, "status": "not_ready"}, status_code=503)
         return {"ok": True, "status": "ready", "schema_version": 1, "fixture": "milkline-v1"}
 
@@ -149,6 +172,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         client_host = request.client.host if request.client else "unknown"
         if not rate_limiter.allow(f"bootstrap:{client_host}", 30):
             raise DomainError("RATE_LIMITED", "Too many new sessions. Wait a moment and try again.", 429, retryable=True)
+        database.prune_expired_sessions()
         raw_session = request.cookies.get(active_settings.cookie_name)
         row = database.get_session(session_hash(raw_session)) if raw_session else None
         set_cookie = row is None
@@ -330,7 +354,27 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         return response
 
+    if WEB_DIST.is_dir():
+        app.mount("/assets", StaticFiles(directory=WEB_DIST / "assets"), name="web-assets")
+
+        @app.get("/", include_in_schema=False)
+        def web_app():
+            return FileResponse(WEB_DIST / "index.html")
+
+        @app.get("/favicon.svg", include_in_schema=False)
+        def favicon():
+            return FileResponse(WEB_DIST / "favicon.svg")
+
     return app
+
+
+def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    value: dict[str, Any] = {}
+    for key, item in pairs:
+        if key in value:
+            raise ValueError("Duplicate JSON object key.")
+        value[key] = item
+    return value
 
 
 def success(

@@ -387,7 +387,7 @@ It must not claim “only a human can technically call the endpoint” or “hum
 - Case result limit: 10 maximum; the demo requests two.
 - Tool result target: approximately 1.5K characters; return IDs and concise evidence rather than whole bundles.
 - One active screen per session with a hard timeout; identical requests reuse the current run.
-- Simple bounded in-process rate limits: reads 60/minute/session, state-changing routes 6/minute/session, one screen at a time. This single-process limiter is an explicit demo ceiling, not distributed abuse protection.
+- Simple bounded in-process rate limits: reads 60/minute/session, state-changing routes 12/minute/session, one screen process-wide at a time, and at most 4,096 active limiter keys. This single-process limiter is an explicit demo ceiling, not distributed abuse protection.
 - Return sanitized 413, 422, 429, and 503 responses without stack traces or paths.
 
 ## API Contracts
@@ -563,7 +563,7 @@ invoke(operation, input, source)
   -> return the same bounded result
 ```
 
-The workspace store assigns each change a monotonically increasing `state_version` and `ui_revision`. The root React view acknowledges a rendered revision in a layout effect; the WebMCP callback resolves only after that revision appears or a bounded rendering timeout returns a clear error. The tool result context and visible report/run/case IDs must be identical.
+The workspace store assigns each material context change one monotonically increasing workspace revision. The shared invocation path awaits the React commit and next animation frame, then verifies that the rendered report/run/case identifiers match the tool result before resolving. A mismatch returns `UI_SYNC_TIMEOUT`; the backend independently enforces the signed session/report/run/case/evidence/nonce tuple for approval.
 
 If context changes while a request is running, the request is aborted, any late read result is discarded, and the backend still rejects stale writes. Manual mode uses the identical store and API; only `source` differs in the timeline.
 

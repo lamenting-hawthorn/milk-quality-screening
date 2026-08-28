@@ -16,6 +16,40 @@ PDF reporting, local SQLite output, and an optional Supabase persistence path.
 Repository tests and examples use synthetic identities; no customer or
 production data is included.
 
+## MilkLine WebMCP app
+
+MilkLine turns the screening engine into a shared browser investigation desk. ChatGPT, Codex, or another compatible browser agent can use seven state-aware `document.modelContext` tools to validate a synthetic report, run the pinned screen, filter review cases, compare evidence, and prepare a controlled-resampling draft. The agent has no approval, release, or reset tool: recording the draft requires a visible, editable browser dialog and produces one session-scoped receipt.
+
+The demonstration uses only the committed 1,200-row synthetic fixture. The deterministic engine owns measurements and rules; the AI chooses an open-ended investigation path and explains uncertainty; the browser user owns the recorded follow-up. MilkLine never determines safety, fraud, adulteration, contamination, release, or compliance.
+
+### Run the web app
+
+Requires Python 3.12, Node 24, and [uv](https://docs.astral.sh/uv/).
+
+```bash
+uv sync --frozen --extra dev
+npm ci --prefix web
+npm run build --prefix web
+MILKLINE_SIGNING_KEY="local-development-key-with-32-bytes" uv run uvicorn milkline_web.main:app --host 127.0.0.1 --port 8000
+```
+
+Open `http://localhost:8000`. The complete workflow also works manually when WebMCP is unavailable. For local agent testing, enable `chrome://flags/#enable-webmcp-testing`, relaunch Chrome, and inspect the Application → WebMCP panel.
+
+```bash
+uv run pytest -q
+uv run ruff check .
+npm test --prefix web -- --run
+npm run build --prefix web
+```
+
+The probabilistic evaluation prompts live in [`e2e/evals.jsonl`](e2e/evals.jsonl). They intentionally carry no score until they are run repeatedly against a supported live browser agent.
+
+### Deploy one Render service
+
+[`render.yaml`](render.yaml) builds the React app, serves it from FastAPI, pins Python and Node, runs one worker, and attaches a 1 GB persistent disk at `/var/data` for SQLite receipts. A paid 0.5 CPU / 512 MB instance is required because Render disks are not available on free services. If the service name changes, update `MILKLINE_PUBLIC_ORIGIN` to the exact HTTPS origin before starting it.
+
+This is a low-traffic, single-process synthetic demo, not a field or production deployment. Its rate limiter is process-local, receipts are anonymous and session-scoped, expired sessions are cleaned opportunistically, and the attached disk prevents horizontal scaling and zero-downtime deploys.
+
 ## Quick start
 
 Requires Python 3.11 or newer.

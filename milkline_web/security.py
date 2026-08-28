@@ -31,6 +31,17 @@ class RateLimiter:
         now = time.monotonic()
         cutoff = now - window_seconds
         with self._lock:
+            # ponytail: fixed key ceiling is enough for one public demo process; use a shared limiter if scaled out.
+            if key not in self._events and len(self._events) >= 4096:
+                for stale_key, stale_events in list(self._events.items()):
+                    while stale_events and stale_events[0] < cutoff:
+                        stale_events.popleft()
+                    if not stale_events:
+                        del self._events[stale_key]
+                    if len(self._events) < 4096:
+                        break
+                if len(self._events) >= 4096:
+                    return False
             events = self._events[key]
             while events and events[0] < cutoff:
                 events.popleft()
@@ -110,7 +121,11 @@ def verify_capability(token: str, signing_key: str) -> dict[str, Any]:
         raise CapabilityError("The draft capability timestamps require a timezone.")
     if expires_at <= now:
         raise CapabilityError("The draft capability has expired.")
-    if not (now - timedelta(seconds=30) <= issued_at <= expires_at <= now + timedelta(minutes=10)):
+    if (
+        issued_at > now + timedelta(seconds=30)
+        or expires_at <= issued_at
+        or expires_at > issued_at + timedelta(minutes=10)
+    ):
         raise CapabilityError("The draft capability lifetime is invalid.")
     return payload
 

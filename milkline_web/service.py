@@ -167,7 +167,12 @@ class MilkLineService:
         self._require_run(report_id, run_id)
         with self.database.connection() as connection:
             rows = connection.execute(
-                "SELECT evidence_json FROM review_cases WHERE report_id = ? AND run_id = ? ORDER BY priority, case_id",
+                """
+                SELECT evidence_json FROM review_cases
+                WHERE report_id = ? AND run_id = ?
+                ORDER BY CASE priority WHEN 'RESAMPLE' THEN 0 WHEN 'REVIEW' THEN 1 WHEN 'MONITOR' THEN 2 ELSE 3 END,
+                         case_id
+                """,
                 (report_id, run_id),
             ).fetchall()
             decided = {
@@ -227,6 +232,8 @@ class MilkLineService:
         evidence_version: str,
         reason: str,
     ) -> dict[str, Any]:
+        if not self._run_is_current(self._require_run(report_id, run_id)):
+            raise DomainError("DRAFT_STALE", "The screening method changed. Screen the report again.", 409)
         case = self._require_case(report_id, run_id, case_id)
         if case["evidence_version"] != evidence_version:
             raise DomainError("DRAFT_STALE", "The case evidence changed. Refresh it before drafting.", 409)
@@ -252,6 +259,11 @@ class MilkLineService:
             "expires_at": (now + timedelta(minutes=10)).isoformat(),
         }
         with self.database.immediate_transaction() as connection:
+            if connection.execute(
+                "SELECT 1 FROM case_decisions WHERE session_hash = ? AND case_id = ?",
+                (session.session_hash, case_id),
+            ).fetchone():
+                raise DomainError("INVALID_STATE", "This case already has a human-recorded decision.", 409)
             connection.execute(
                 "UPDATE pending_drafts SET status = 'CANCELED' WHERE session_hash = ? AND case_id = ? AND status = 'PENDING'",
                 (session.session_hash, case_id),
@@ -367,6 +379,7 @@ class MilkLineService:
                 or case_row["run_id"] != payload["run_id"]
                 or case_row["report_id"] != payload["report_id"]
                 or run_row["report_id"] != payload["report_id"]
+                or not self._run_is_current(run_row)
                 or case_row["case_version"] != payload["case_version"]
                 or case_row["evidence_digest"] != payload["evidence_digest"]
             ):
@@ -448,6 +461,17 @@ class MilkLineService:
         if run is None:
             raise DomainError("NOT_FOUND", "The requested screening run does not exist.", 404)
         return run
+
+    def _run_is_current(self, run: sqlite3.Row) -> bool:
+        try:
+            report = self.fixture.report(run["report_id"])
+        except KeyError:
+            return False
+        return (
+            run["report_hash"] == report["report_hash"]
+            and run["engine_version"] == self.fixture.manifest["engine_version"]
+            and run["methodology_version"] == self.fixture.manifest["methodology_version"]
+        )
 
     def _require_case(self, report_id: str, run_id: str, case_id: str) -> dict[str, Any]:
         self._require_run(report_id, run_id)

@@ -96,6 +96,9 @@ def load_fixture(fixture_dir: Path = DEFAULT_FIXTURE_DIR) -> Fixture:
             or manifest.get("facility") != "FacilityAlpha"
         ):
             raise FixtureError("The demo fixture must use the pinned synthetic generator contract.")
+        untrusted_text = manifest.get("untrusted_report_text")
+        if not isinstance(untrusted_text, str) or not untrusted_text.strip() or len(untrusted_text) > 500:
+            raise FixtureError("The demo fixture untrusted text field is invalid.")
         if manifest.get("record_count") != len(records) or len(records) != 1200:
             raise FixtureError("The demo fixture must contain exactly 1,200 normalized synthetic records.")
         if digest(records) != manifest.get("records_digest"):
@@ -124,6 +127,13 @@ def load_fixture(fixture_dir: Path = DEFAULT_FIXTURE_DIR) -> Fixture:
             raise FixtureError("The demo fixture must define four unique chronological reporting periods.")
         if [report["month"] for report in reports] != [1, 2, 3, 4]:
             raise FixtureError("The demo fixture report months are invalid.")
+        partitions = {(report["facility"], report["year"], report["month"]) for report in reports}
+        if (
+            len(partitions) != len(reports)
+            or sum(report["row_count"] for report in reports) != len(records)
+            or any((record["facility"], record["file_year"], record["file_month"]) not in partitions for record in records)
+        ):
+            raise FixtureError("The demo fixture report partitions do not cover every record exactly once.")
         for report in reports:
             if (
                 report["facility"] != manifest.get("facility")

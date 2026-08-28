@@ -112,6 +112,29 @@ def test_changed_case_evidence_makes_pending_draft_stale(app_harness):
         assert connection.execute("SELECT COUNT(*) FROM case_decisions").fetchone()[0] == 0
 
 
+def test_changed_screening_engine_makes_pending_draft_stale(app_harness):
+    run = app_harness.validate_and_screen()
+    case = app_harness.first_case(run["run_id"])
+    draft = app_harness.draft(run["run_id"], case)
+    with sqlite3.connect(app_harness.settings.db_path) as connection:
+        connection.execute(
+            "UPDATE analysis_runs SET engine_version = ? WHERE run_id = ?",
+            ("replacement-engine", run["run_id"]),
+        )
+        connection.commit()
+
+    response = app_harness.client.post(
+        f"/api/cases/{case['case_id']}/approve",
+        json=_approval_payload(draft),
+        headers=app_harness.mutation_headers,
+    )
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "DRAFT_STALE"
+    with sqlite3.connect(app_harness.settings.db_path) as connection:
+        assert connection.execute("SELECT COUNT(*) FROM case_decisions").fetchone()[0] == 0
+
+
 def test_cross_session_capability_and_receipt_are_isolated(app_harness):
     run = app_harness.validate_and_screen()
     case = app_harness.first_case(run["run_id"])

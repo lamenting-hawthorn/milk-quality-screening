@@ -1,7 +1,9 @@
 import json
+import shutil
 from pathlib import Path
 
 import pandas as pd
+import pytest
 
 import pipeline
 from milkline_web import engine_adapter
@@ -85,3 +87,15 @@ def test_invalid_fixture_is_explicit_and_non_eligible():
     assert invalid["eligible"] is False
     assert invalid["blocking_fields"] == ["qty"]
     assert "Cannot review" in invalid["message"]
+
+
+def test_fixture_requires_bounded_untrusted_sidecar_text(tmp_path):
+    fixture_dir = tmp_path / "fixture"
+    shutil.copytree(Path("demo_data"), fixture_dir)
+    manifest_path = fixture_dir / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    del manifest["untrusted_report_text"]
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    with pytest.raises(engine_adapter.FixtureError, match="untrusted text"):
+        engine_adapter.load_fixture(fixture_dir)

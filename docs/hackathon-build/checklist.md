@@ -26,7 +26,7 @@
 
 - [x] **3. Establish the FastAPI shell, SQLite schema, and safe anonymous session**
   Spec ref: `spec.md > Data Model` and `spec.md > Session, Approval, And Security Boundary`
-  What to build: Add the FastAPI application, additive SQLite migrations, session cookie hashing, CSRF/origin/host/body protections, security headers, `/healthz`, safe errors, and session-scoped reset.
+  What to build: Add the FastAPI application, a versioned initial SQLite schema with fail-closed compatibility checks, session cookie hashing, CSRF/origin/host/body protections, security headers, `/healthz`, safe errors, and session-scoped reset.
   Acceptance: Bootstrap isolates two browser sessions; production configuration fails closed without a signing key or valid persistent path; health checks are bounded; wrong origin/host/CSRF and oversized bodies are rejected without leaking internals.
   Verify: Run focused API, migration, session-isolation, header, and failure-path tests against a disposable SQLite database.
 
@@ -42,13 +42,13 @@
   Acceptance: No agent-facing approval operation exists; cancel writes nothing; stale or tampered drafts cannot commit; concurrent identical approvals create one decision and one receipt; a different replay payload fails.
   Verify: Run approval tests covering signature fields, expiry, session/generation isolation, stale state, direct-route bypass, cancellation, duplicate clicks, concurrency, and ambiguous retry.
 
-- [ ] **6. Build the smallest complete React manual workspace**
+- [x] **6. Build the smallest complete React manual workspace**
   Spec ref: `prd.md > Core User Journey` and `spec.md > React workspace`
   What to build: Create the accessible same-origin React interface for April-first orientation, report validation/screening, ranked filters, one/two-case evidence, activity timeline, editable native dialog, cancellation, confirmation, receipt, reset, and explicit error/empty/stale/manual states.
-  Acceptance: A first-time user can complete the full workflow without WebMCP; the copy preserves the screening boundary; keyboard dialog behavior and focus restoration work; refresh shows the same receipt.
+  Acceptance: A first-time user can complete the full workflow without WebMCP; the copy preserves the screening boundary; keyboard dialog behavior and focus restoration work; after refresh, replaying the deterministic run exposes the same server receipt.
   Verify: Run component tests and the Playwright manual journey, including cancel/no-receipt, approve/one-receipt, invalid, stale, and WebMCP-unavailable states.
 
-- [ ] **7. Register the seven state-aware native WebMCP tools**
+- [x] **7. Register the seven state-aware native WebMCP tools**
   Spec ref: `spec.md > WebMCP Surface` and `Tool Registration And UI Synchronization`
   What to build: Implement top-level imperative `document.modelContext` feature detection, strict schemas, annotations, state-valid registration cleanup, abort propagation, bounded envelopes, and a shared `invoke()` path for the seven canonical tools.
   Acceptance: Available tools match workspace state; no approve/reset/release tool is discoverable; obsolete closures cannot apply results; every completed tool updates the visible UI before resolving with matching report/run/case/state identifiers.

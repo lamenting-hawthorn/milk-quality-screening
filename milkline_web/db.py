@@ -18,11 +18,24 @@ REQUIRED_TABLES = {
     "case_decisions",
 }
 REQUIRED_COLUMNS = {
+    "schema_meta": {"version", "applied_at"},
     "sessions": {"session_hash", "generation", "revoked", "expires_at"},
     "analysis_runs": {"run_id", "report_id", "report_hash", "run_hash"},
     "review_cases": {"case_id", "run_id", "evidence_digest"},
     "pending_drafts": {"draft_nonce_hash", "session_hash", "status", "expires_at"},
     "case_decisions": {"decision_id", "receipt_id", "session_hash", "request_digest"},
+}
+REQUIRED_UNIQUE_COLUMNS = {
+    "analysis_runs": {
+        ("run_hash",),
+        ("report_id", "report_hash", "engine_version", "methodology_version"),
+    },
+    "pending_drafts": {("draft_nonce_hash",)},
+    "case_decisions": {
+        ("receipt_id",),
+        ("session_hash", "case_id"),
+        ("session_hash", "draft_nonce_hash"),
+    },
 }
 MIGRATION_1 = """
 CREATE TABLE sessions (
@@ -178,6 +191,21 @@ class Database:
                 (utc_now(), hashed_session),
             )
 
+    def prune_expired_sessions(self, limit: int = 100) -> int:
+        with self.immediate_transaction() as connection:
+            expired = [
+                row["session_hash"]
+                for row in connection.execute(
+                    "SELECT session_hash FROM sessions WHERE expires_at <= ? ORDER BY expires_at LIMIT ?",
+                    (utc_now(), limit),
+                ).fetchall()
+            ]
+            for hashed_session in expired:
+                connection.execute("DELETE FROM case_decisions WHERE session_hash = ?", (hashed_session,))
+                connection.execute("DELETE FROM pending_drafts WHERE session_hash = ?", (hashed_session,))
+                connection.execute("DELETE FROM sessions WHERE session_hash = ?", (hashed_session,))
+        return len(expired)
+
     def reset_session(self, old_hash: str, old_generation: int, new_hash: str, new_generation: int) -> bool:
         now = datetime.now(UTC)
         with self.immediate_transaction() as connection:
@@ -200,7 +228,7 @@ class Database:
         try:
             with self.connection() as connection:
                 schema = connection.execute("SELECT MAX(version) FROM schema_meta").fetchone()[0]
-                database_ok = connection.execute("SELECT 1").fetchone()[0] == 1
+                database_ok = connection.execute("PRAGMA quick_check").fetchone()[0] == "ok"
                 tables = {
                     row["name"]
                     for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
@@ -211,6 +239,35 @@ class Database:
                     )
                     for table, required in REQUIRED_COLUMNS.items()
                 )
-            return schema == SCHEMA_VERSION and database_ok and REQUIRED_TABLES.issubset(tables) and columns_ok
+                unique_ok = all(
+                    required.issubset(
+                        {
+                            tuple(
+                                row["name"]
+                                for row in connection.execute(
+                                    "SELECT name FROM pragma_index_info(?) ORDER BY seqno",
+                                    (index["name"],),
+                                ).fetchall()
+                            )
+                            for index in connection.execute(
+                                'SELECT name FROM pragma_index_list(?) WHERE "unique" = 1',
+                                (table,),
+                            ).fetchall()
+                        }
+                    )
+                    for table, required in REQUIRED_UNIQUE_COLUMNS.items()
+                )
+                pragmas_ok = (
+                    connection.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+                    and connection.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
+                )
+            return (
+                schema == SCHEMA_VERSION
+                and database_ok
+                and pragmas_ok
+                and REQUIRED_TABLES.issubset(tables)
+                and columns_ok
+                and unique_ok
+            )
         except sqlite3.Error:
             return False
