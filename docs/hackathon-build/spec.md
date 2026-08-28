@@ -429,7 +429,7 @@ Supported error codes are `INVALID_INPUT`, `NO_CONTEXT`, `NOT_FOUND`, `VALIDATIO
 
 | Route | Purpose | Mutation |
 | --- | --- | --- |
-| `GET /api/bootstrap` | Create/read session, load reports, mode, and CSRF | Session touch only |
+| `GET /api/bootstrap` | Create/read session and load reports plus CSRF | Session touch only |
 | `GET /api/reports` | List fixed synthetic reports and status | No |
 | `POST /api/reports/{report_id}/validate` | Validate the selected fixture and return version/warnings | No persistent domain mutation |
 | `POST /api/reports/{report_id}/screen` | Run or reuse donor analysis for the validation version | Creates idempotent run/cases |

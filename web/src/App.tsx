@@ -278,6 +278,7 @@ export default function App() {
       busy: null,
       draft: null,
       receipt,
+      reports: workspace.reports.map((report) => report.report_id === receipt.report_id ? { ...report, status: "recorded" } : report),
       cases: workspace.cases.map((item) => item.case_id === receipt.case_id ? { ...item, status: "DECIDED" } : item),
       evidence: workspace.evidence[receipt.case_id]
         ? { ...workspace.evidence, [receipt.case_id]: { ...workspace.evidence[receipt.case_id], status: "DECIDED", receipt_id: receipt.receipt_id } }

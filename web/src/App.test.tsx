@@ -131,6 +131,7 @@ it("completes the manual journey with cancel-no-receipt then one browser-confirm
   await user.click(await screen.findByRole("button", { name: /Confirm controlled resample/i }));
   expect(await screen.findByText("One follow-up recorded")).toBeInTheDocument();
   expect(screen.getByText("receipt_example")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /April 2026.*recorded/i })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Open receipt" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /Prepare controlled resample/i })).not.toBeInTheDocument();
 });

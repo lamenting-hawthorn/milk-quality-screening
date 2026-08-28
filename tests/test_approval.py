@@ -201,7 +201,7 @@ def test_reset_revokes_old_cookie_and_removes_session_receipt(app_harness):
         headers=app_harness.mutation_headers,
     )
     before_reset = app_harness.client.get("/api/reports").json()["data"]
-    assert next(report for report in before_reset if report["report_id"] == "facility-alpha-2026-04")["status"] == "screened"
+    assert next(report for report in before_reset if report["report_id"] == "facility-alpha-2026-04")["status"] == "recorded"
     old_cookie = app_harness.client.cookies.get(app_harness.settings.cookie_name)
 
     reset = app_harness.client.post(

@@ -55,7 +55,7 @@ class MilkLineService:
     def reports(self, session_hash: str) -> list[dict[str, Any]]:
         reports = list_reports(self.fixture)
         with self.database.connection() as connection:
-            screened = {
+            recorded = {
                 row["report_id"]
                 for row in connection.execute(
                     """
@@ -68,7 +68,7 @@ class MilkLineService:
                 ).fetchall()
             }
         for report in reports:
-            report["status"] = "screened" if report["report_id"] in screened else "available"
+            report["status"] = "recorded" if report["report_id"] in recorded else "available"
         reports.append(
             {
                 "report_id": self.invalid_report["report_id"],
