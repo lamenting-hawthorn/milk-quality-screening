@@ -24,6 +24,7 @@ Snapshot: 2026-08-28. This ledger separates what was directly verified from what
 | Manual real browser | exact-candidate validate → screen → filter → evidence → draft → cancel/no receipt → redraft → confirm → receipt | Passed in Chromium; trace captured |
 | Local restart | receipt before and after Uvicorn restart on the same SQLite path | Same ID: `receipt_16dbf099aaa4bddcdf93` |
 | Browser runtime | console after complete journey | 0 errors, 0 warnings |
+| Fresh security/readiness veto | executable candidate `93c04df`; exact diff, adversarial boundaries, claims, and demo path | Local GO; hosted/release gates remain HOLD |
 | Native WebMCP discovery | Codex in-app browser against the final local bundle | State-valid catalogs observed from 2 to 6 tools; no approve/reset/release tool |
 | Native WebMCP execution | Codex in-app browser against the immediately preceding candidate | Validate, screen, filter, inspect, draft, cancel, and no-receipt calls passed with synchronized UI |
 | Final browser states | Current bundle in Codex in-app browser | Invalid report stopped visibly; empty result carried non-safety caution; receipt displayed period, method, engine, rules, and anonymous identity |

@@ -1,2 +1,1 @@
 """MilkLine web application package."""
-

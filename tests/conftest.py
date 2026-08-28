@@ -82,4 +82,3 @@ def app_harness(tmp_path):
     harness = AppHarness(client, settings, data["csrf_token"], data["session_generation"])
     yield harness
     client.close()
-

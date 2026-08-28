@@ -66,7 +66,7 @@
   Acceptance: A clean local build starts one service, `/healthz` succeeds, the seeded journey works, tracked files contain no secret/database/raw workbook, and a local restart preserves the receipt.
   Verify: Build from lockfiles in a clean environment, run the production start command against a temporary persistent directory, exercise health and the manual E2E, restart, and re-read the receipt.
 
-- [ ] **10. Run fresh security and production-readiness vetoes**
+- [x] **10. Run fresh security and production-readiness vetoes**
   Spec ref: `spec.md > Task Envelope And Proof Boundary > Risk tier` and `Risks And Verification`
   What to build: Freeze a candidate commit and independently review the exact diff for injection, cross-session access, CSRF/origin bypass, capability replay, stale writes, secret exposure, unsafe claims, deployment drift, and demo failure modes; fix validated issues without weakening criteria.
   Acceptance: The exact candidate has no unresolved high-severity finding; all lower-layer proof is labelled honestly; any missing real-browser/host evidence remains HOLD rather than being inferred.
