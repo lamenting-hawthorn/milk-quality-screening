@@ -24,19 +24,19 @@
   Acceptance: The fixture has 1,200 synthetic records; April uses only January-March history; at least two repeated-density review cases remain; low volume is only a quantity filter/priority adjustment; hashes and evidence are reproducible.
   Verify: Run the donor suite plus adapter/fixture parity tests twice and compare canonical digests.
 
-- [ ] **3. Establish the FastAPI shell, SQLite schema, and safe anonymous session**
+- [x] **3. Establish the FastAPI shell, SQLite schema, and safe anonymous session**
   Spec ref: `spec.md > Data Model` and `spec.md > Session, Approval, And Security Boundary`
   What to build: Add the FastAPI application, additive SQLite migrations, session cookie hashing, CSRF/origin/host/body protections, security headers, `/healthz`, safe errors, and session-scoped reset.
   Acceptance: Bootstrap isolates two browser sessions; production configuration fails closed without a signing key or valid persistent path; health checks are bounded; wrong origin/host/CSRF and oversized bodies are rejected without leaking internals.
   Verify: Run focused API, migration, session-isolation, header, and failure-path tests against a disposable SQLite database.
 
-- [ ] **4. Implement the report, screening, case, and evidence operations**
+- [x] **4. Implement the report, screening, case, and evidence operations**
   Spec ref: `spec.md > API Contracts` and `spec.md > Components And Responsibilities`
   What to build: Implement typed routes and a shared service for listing/validating reports, idempotent screening, bounded case filters, evidence retrieval, and neutral safety language using the adapter from item 2.
   Acceptance: Invalid reports stop screening; repeated screening reuses the canonical run; case/evidence identities and versions remain consistent; empty results explicitly say they are not proof of safety.
   Verify: Execute service/API integration tests for normal, invalid, empty, stale, idempotent, and bounded-result cases.
 
-- [ ] **5. Implement the signed draft and exactly-once browser-confirmed receipt**
+- [x] **5. Implement the signed draft and exactly-once browser-confirmed receipt**
   Spec ref: `spec.md > Session, Approval, And Security Boundary > Stateless draft capability` and `UI-confirmed approval`
   What to build: Add reversible draft issuance, native-UI-only approval, HMAC capability checks, current-evidence/version enforcement, one short `BEGIN IMMEDIATE` transaction, duplicate/lost-response reconciliation, cancel/no-mutation behavior, and canonical receipts.
   Acceptance: No agent-facing approval operation exists; cancel writes nothing; stale or tampered drafts cannot commit; concurrent identical approvals create one decision and one receipt; a different replay payload fails.

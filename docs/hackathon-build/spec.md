@@ -288,6 +288,22 @@ Cases contain only derived synthetic evidence. The session-specific status is co
 
 This table is append-only through normal application routes. The only deletion path is the explicit session reset. The receipt is a canonical view of the row, not a second independently mutable record.
 
+### `pending_drafts`
+
+- `draft_nonce_hash TEXT PRIMARY KEY`
+- `session_hash TEXT NOT NULL REFERENCES sessions(session_hash)`
+- `session_generation INTEGER NOT NULL`
+- `case_id TEXT NOT NULL REFERENCES review_cases(case_id)`
+- `case_version INTEGER NOT NULL`
+- `evidence_digest TEXT NOT NULL`
+- `proposal_digest TEXT NOT NULL`
+- `action TEXT NOT NULL CHECK(action = 'CONTROLLED_RESAMPLE')`
+- `status TEXT NOT NULL CHECK(status IN ('PENDING', 'CANCELED', 'CONSUMED'))`
+- `expires_at TEXT NOT NULL`
+- `created_at TEXT NOT NULL`
+
+This table stores no capability plaintext. It exists only to make cancellation and one-time consumption enforceable; it is not an operational decision or receipt.
+
 ## Session, Approval, And Security Boundary
 
 ### Anonymous session isolation
@@ -313,9 +329,9 @@ Every state-changing POST requires:
 
 No state-changing GET route exists. Wrong, missing, or `null` origins fail closed. Cookies, CSRF values, capability tokens, and raw bodies are redacted from logs.
 
-### Stateless draft capability
+### Revocable draft capability
 
-`draft_case_followup` creates no decision and no database mutation. The server returns a short-lived HMAC-SHA256 capability envelope kept only in page memory. It contains:
+`draft_case_followup` creates no decision or receipt. The server returns a short-lived HMAC-SHA256 capability envelope kept only in page memory and persists only its nonce hash and lifecycle (`PENDING`, `CANCELED`, or `CONSUMED`). It contains:
 
 - Purpose `CONTROLLED_RESAMPLE_DRAFT`
 - Session hash and generation
@@ -325,13 +341,13 @@ No state-changing GET route exists. Wrong, missing, or `null` origins fail close
 - Random nonce
 - Issued and expiry timestamps, with a ten-minute maximum lifetime
 
-The HMAC key comes from `MILKLINE_SIGNING_KEY`; it is never committed or sent to the browser. Verification uses `hmac.compare_digest`. Editing the human decision is allowed; changing the original agent proposal, case, evidence, action, or context invalidates the token.
+The HMAC key comes from `MILKLINE_SIGNING_KEY`; it is never committed or sent to the browser. Verification uses `hmac.compare_digest`. Editing the human decision is allowed; changing the original agent proposal, case, evidence, action, or context invalidates the token. The browser API response carries the capability into page memory, but the WebMCP result deliberately omits it so the agent never receives an approval credential.
 
-Cancel simply discards the token and draft UI. It creates no decision or receipt.
+Cancel marks the nonce `CANCELED` and discards the token and draft UI. It creates no decision or receipt; a later replay of the canceled capability returns 409.
 
 ### UI-confirmed approval
 
-The approval route is not a WebMCP tool. The native review dialog requires the user to inspect the evidence, edit the wording, affirm the current case, and invoke “Confirm controlled resample.” The request contains the draft token, original proposal, human wording, current context revision, and CSRF token.
+The approval route is not a WebMCP tool. The native review dialog requires the user to inspect the evidence, edit the wording, affirm the current case, and invoke “Confirm controlled resample.” The request contains the draft token, original proposal, human wording, current session generation, and CSRF token. A UI context change closes and revokes the pending draft; independently, the server binds approval to the exact report, run, case version, evidence digest, proposal digest, action, session, and pending nonce.
 
 Inside one `BEGIN IMMEDIATE` transaction, the server:
 
@@ -419,7 +435,8 @@ Supported error codes are `INVALID_INPUT`, `NO_CONTEXT`, `NOT_FOUND`, `VALIDATIO
 | `POST /api/reports/{report_id}/screen` | Run or reuse donor analysis for the validation version | Creates idempotent run/cases |
 | `GET /api/cases` | Bounded list filtered by report, run, focus, exclusion, limit | No |
 | `GET /api/cases/{case_id}/evidence` | One bounded evidence package | No |
-| `POST /api/cases/{case_id}/draft` | Validate current evidence and issue signed in-memory draft capability | No persistent domain mutation |
+| `POST /api/cases/{case_id}/draft` | Validate current evidence and issue a revocable signed draft capability | Reversible pending-draft state only |
+| `POST /api/cases/{case_id}/draft/cancel` | Revoke the current pending capability | Reversible pending-draft state only |
 | `POST /api/cases/{case_id}/approve` | UI-only exactly-once decision and receipt | Yes, guarded transaction |
 | `GET /api/cases/{case_id}/receipt` | Session-scoped recorded receipt | No |
 | `POST /api/demo/reset` | Explicitly clear and rotate only current demo session | Yes, session scoped |
@@ -498,7 +515,8 @@ The seeded path remains synchronous. Add `get_screen_status` only if measured ho
 
 - Required input: `report_id`, `run_id`, `case_id`, `evidence_version`, `action` fixed to `controlled_resample`, and `reason` of 1–500 characters.
 - Preconditions: exact current case/evidence, no session receipt, no existing visible draft.
-- Output: pending draft, proposal, evidence summary, missing evidence, limitation, signed capability, and `requires_user_confirmation: true`; it opens the visible dialog.
+- Page effect: stores the pending draft and signed capability only in page memory and opens the visible dialog.
+- Tool output: proposal, evidence summary, missing evidence, limitation, and `requires_user_confirmation: true`; it deliberately omits the signed capability.
 - It never records a decision or receipt.
 - Annotations: `readOnlyHint: false`, `untrustedContentHint: true`.
 - PRD mapping: Story 5.1.

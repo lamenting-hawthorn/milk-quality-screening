@@ -7,40 +7,52 @@
   "records_digest": "d33d0c9f7dc185547b9bb159be7c5016f5a3545ce51728016ba33c60d112fd19",
   "reports": [
     {
+      "facility": "FacilityAlpha",
       "label": "January 2026",
       "month": 1,
       "period": "2026-01",
       "report_hash": "0b254670701e17e9f2f1187d5049427193d8998f66b2ff0f2e5baca39bb18a0c",
       "report_id": "facility-alpha-2026-01",
       "row_count": 310,
-      "source_name": "FacilityAlpha milk collection for the month of January 2026.xlsx"
+      "schema_fingerprint": "499411e3ec418998",
+      "source_name": "FacilityAlpha milk collection for the month of January 2026.xlsx",
+      "year": 2026
     },
     {
+      "facility": "FacilityAlpha",
       "label": "February 2026",
       "month": 2,
       "period": "2026-02",
       "report_hash": "bc2082ab5a85e8d2eda7df0dcef8830cd1c71d0b335c514e2efc2a2cdb28daed",
       "report_id": "facility-alpha-2026-02",
       "row_count": 280,
-      "source_name": "FacilityAlpha milk collection for the month of February 2026.xlsx"
+      "schema_fingerprint": "499411e3ec418998",
+      "source_name": "FacilityAlpha milk collection for the month of February 2026.xlsx",
+      "year": 2026
     },
     {
+      "facility": "FacilityAlpha",
       "label": "March 2026",
       "month": 3,
       "period": "2026-03",
       "report_hash": "6539be8e9aa09f1a330e3cbc039f286cac412be32613c5baebd81c665a2479d8",
       "report_id": "facility-alpha-2026-03",
       "row_count": 310,
-      "source_name": "FacilityAlpha milk collection for the month of March 2026.xlsx"
+      "schema_fingerprint": "499411e3ec418998",
+      "source_name": "FacilityAlpha milk collection for the month of March 2026.xlsx",
+      "year": 2026
     },
     {
+      "facility": "FacilityAlpha",
       "label": "April 2026",
       "month": 4,
       "period": "2026-04",
       "report_hash": "cb704347adb80069b513db682b92521858ac92fe800360514dcdfaa4e4e07544",
       "report_id": "facility-alpha-2026-04",
       "row_count": 300,
-      "source_name": "FacilityAlpha milk collection for the month of April 2026.xlsx"
+      "schema_fingerprint": "499411e3ec418998",
+      "source_name": "FacilityAlpha milk collection for the month of April 2026.xlsx",
+      "year": 2026
     }
   ],
   "scenario_overrides": [

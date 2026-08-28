@@ -17,6 +17,7 @@ DEFAULT_FIXTURE_DIR = ROOT / "demo_data"
 DONOR_COMMIT = "481ac10a7c95289385f59a623dfc6ecd9ef25540"
 SCENARIO_VERSION = "milkline-v1"
 ENGINE_VERSION = "milk-quality-screening@481ac10"
+EXPECTED_SCHEMA_FINGERPRINT = "499411e3ec418998"
 RULE_COLUMNS = tuple(f"R{number}_{name}" for number, name in (
     (1, "snf_drop"),
     (2, "snf_spike"),
@@ -26,6 +27,15 @@ RULE_COLUMNS = tuple(f"R{number}_{name}" for number, name in (
     (6, "dilution"),
     (7, "clr_drop"),
 ))
+RULE_THRESHOLDS = {
+    "R1": "z_snf < -2.0 and SNF < 8.0",
+    "R2": "z_snf > 2.0 and SNF > 9.2",
+    "R3": "z_fat < -2.5 and Fat < baseline - 2.0",
+    "R4": "z_snf > 1.5 and z_fat < -0.5 and SNF > 9.0",
+    "R5": "z_clr > 2.0 and CLR >= 29",
+    "R6": "z_qty > 2.0 and (z_fat < -1.5 or z_snf < -1.5)",
+    "R7": "z_clr < -2.0 and CLR < 25",
+}
 NOTICE = "Screening evidence supports human review; it is not laboratory confirmation or proof of safety."
 
 
@@ -46,7 +56,15 @@ class Fixture:
 
     def frame(self, report_id: str) -> pd.DataFrame:
         report = self.report(report_id)
-        rows = [record for record in self.records if record["file_month"] == report["month"]]
+        rows = [
+            record
+            for record in self.records
+            if record["facility"] == report["facility"]
+            and record["file_year"] == report["year"]
+            and record["file_month"] == report["month"]
+        ]
+        if len(rows) != report["row_count"] or digest(rows) != report["report_hash"]:
+            raise FixtureError(f"Report partition {report_id} does not match its manifest.")
         return pd.DataFrame(rows)
 
 
@@ -59,17 +77,68 @@ def digest(value: Any) -> str:
 
 
 def load_fixture(fixture_dir: Path = DEFAULT_FIXTURE_DIR) -> Fixture:
-    manifest = json.loads((fixture_dir / "manifest.json").read_text(encoding="utf-8"))
-    records = json.loads((fixture_dir / "normalized_records.json").read_text(encoding="utf-8"))
-    if manifest.get("donor_commit") != DONOR_COMMIT:
-        raise FixtureError("The demo fixture donor commit does not match the application baseline.")
-    if manifest.get("scenario_version") != SCENARIO_VERSION:
-        raise FixtureError("The demo fixture scenario version is unsupported.")
-    if manifest.get("record_count") != len(records) or len(records) != 1200:
-        raise FixtureError("The demo fixture must contain exactly 1,200 normalized synthetic records.")
-    if digest(records) != manifest.get("records_digest"):
-        raise FixtureError("The demo fixture record digest does not match its manifest.")
-    return Fixture(manifest=manifest, records=tuple(records))
+    try:
+        manifest = json.loads((fixture_dir / "manifest.json").read_text(encoding="utf-8"))
+        records = json.loads((fixture_dir / "normalized_records.json").read_text(encoding="utf-8"))
+        if not isinstance(manifest, dict) or not isinstance(records, list):
+            raise FixtureError("The demo fixture files have the wrong JSON shape.")
+        if manifest.get("donor_commit") != DONOR_COMMIT:
+            raise FixtureError("The demo fixture donor commit does not match the application baseline.")
+        if manifest.get("scenario_version") != SCENARIO_VERSION:
+            raise FixtureError("The demo fixture scenario version is unsupported.")
+        if manifest.get("engine_version") != ENGINE_VERSION:
+            raise FixtureError("The demo fixture engine version is unsupported.")
+        if manifest.get("methodology_version") != pipeline.METHODOLOGY_VERSION:
+            raise FixtureError("The demo fixture methodology version is unsupported.")
+        if (
+            manifest.get("seed") != 20260719
+            or manifest.get("synthetic") is not True
+            or manifest.get("facility") != "FacilityAlpha"
+        ):
+            raise FixtureError("The demo fixture must use the pinned synthetic generator contract.")
+        if manifest.get("record_count") != len(records) or len(records) != 1200:
+            raise FixtureError("The demo fixture must contain exactly 1,200 normalized synthetic records.")
+        if digest(records) != manifest.get("records_digest"):
+            raise FixtureError("The demo fixture record digest does not match its manifest.")
+        fixture = Fixture(manifest=manifest, records=tuple(records))
+        reports = manifest.get("reports")
+        if not isinstance(reports, list):
+            raise FixtureError("The demo fixture report index is missing.")
+        required_report_fields = {
+            "report_id",
+            "facility",
+            "period",
+            "label",
+            "year",
+            "month",
+            "row_count",
+            "report_hash",
+            "schema_fingerprint",
+            "source_name",
+        }
+        if any(not isinstance(report, dict) or not required_report_fields.issubset(report) for report in reports):
+            raise FixtureError("A demo fixture report entry is incomplete.")
+        periods = [report["period"] for report in reports]
+        report_ids = [report["report_id"] for report in reports]
+        if periods != sorted(periods) or len(periods) != 4 or len(set(report_ids)) != 4:
+            raise FixtureError("The demo fixture must define four unique chronological reporting periods.")
+        if [report["month"] for report in reports] != [1, 2, 3, 4]:
+            raise FixtureError("The demo fixture report months are invalid.")
+        for report in reports:
+            if (
+                report["facility"] != manifest.get("facility")
+                or report["period"] != f"{report['year']:04d}-{report['month']:02d}"
+                or report["report_id"] != f"facility-alpha-{report['period']}"
+                or not isinstance(report["schema_fingerprint"], str)
+                or report["schema_fingerprint"] != EXPECTED_SCHEMA_FINGERPRINT
+            ):
+                raise FixtureError("A demo fixture report identity is invalid.")
+            fixture.frame(report["report_id"])
+        return fixture
+    except FixtureError:
+        raise
+    except (KeyError, OSError, TypeError, ValueError, json.JSONDecodeError) as error:
+        raise FixtureError("The demo fixture is malformed or incomplete.") from error
 
 
 def list_reports(fixture: Fixture) -> list[dict[str, Any]]:
@@ -189,4 +258,3 @@ def _case_from_row(report: dict[str, Any], row: pd.Series) -> dict[str, Any]:
         "reason": str(row["explanation"]),
         "evidence": evidence,
     }
-

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import calendar
+import hashlib
 import json
 import tempfile
 from pathlib import Path
@@ -44,7 +45,7 @@ def _json_records(frame: pd.DataFrame) -> list[dict[str, object]]:
     return json.loads(frame.to_json(orient="records", date_format="iso", date_unit="s"))
 
 
-def build_fixture(output_dir: Path = OUTPUT_DIR) -> dict[str, object]:
+def build_fixture(output_dir: Path = OUTPUT_DIR, allow_update: bool = False) -> dict[str, object]:
     with tempfile.TemporaryDirectory(prefix="milkline-fixture-") as temporary:
         temporary_dir = Path(temporary)
         donor_manifest = synthetic_data.generate_synthetic_workbooks(temporary_dir, seed=synthetic_data.DEFAULT_SEED)
@@ -54,6 +55,10 @@ def build_fixture(output_dir: Path = OUTPUT_DIR) -> dict[str, object]:
         frames: list[pd.DataFrame] = []
         reports: list[dict[str, object]] = []
         for path in sorted(temporary_dir.glob("*.xlsx"), key=lambda candidate: pipeline.parse_filename(candidate)[1]):
+            raw_columns = pd.read_excel(path, nrows=0, engine="openpyxl").columns
+            schema_fingerprint = hashlib.sha256(
+                "\n".join(str(column).strip() for column in raw_columns).encode("utf-8")
+            ).hexdigest()[:16]
             frame = pipeline.load_file(path)
             month = int(frame["file_month"].iloc[0])
             period = f"{int(frame['file_year'].iloc[0]):04d}-{month:02d}"
@@ -62,10 +67,13 @@ def build_fixture(output_dir: Path = OUTPUT_DIR) -> dict[str, object]:
             reports.append(
                 {
                     "report_id": f"facility-alpha-{period}",
+                    "facility": str(frame["facility"].iloc[0]),
                     "period": period,
                     "label": f"{calendar.month_name[month]} {int(frame['file_year'].iloc[0])}",
+                    "year": int(frame["file_year"].iloc[0]),
                     "month": month,
                     "row_count": len(records),
+                    "schema_fingerprint": schema_fingerprint,
                     "report_hash": digest(records),
                     "source_name": path.name,
                 }
@@ -89,6 +97,13 @@ def build_fixture(output_dir: Path = OUTPUT_DIR) -> dict[str, object]:
         ],
         "untrusted_report_text": INJECTION_TEXT,
     }
+    current_manifest_path = output_dir / "manifest.json"
+    if current_manifest_path.exists() and not allow_update:
+        current = json.loads(current_manifest_path.read_text(encoding="utf-8"))
+        pinned = (current.get("donor_commit"), current.get("scenario_version"), current.get("records_digest"))
+        generated = (manifest["donor_commit"], manifest["scenario_version"], manifest["records_digest"])
+        if pinned != generated:
+            raise RuntimeError("Fixture contents changed; rerun with --allow-update after reviewing the scenario version.")
     output_dir.mkdir(parents=True, exist_ok=True)
     (output_dir / "normalized_records.json").write_text(canonical_json(normalized_records) + "\n", encoding="utf-8")
     (output_dir / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -105,4 +120,9 @@ def build_fixture(output_dir: Path = OUTPUT_DIR) -> dict[str, object]:
 
 
 if __name__ == "__main__":
-    print(json.dumps(build_fixture(), indent=2, sort_keys=True))
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--allow-update", action="store_true", help="Accept a reviewed fixture digest change")
+    arguments = parser.parse_args()
+    print(json.dumps(build_fixture(allow_update=arguments.allow_update), indent=2, sort_keys=True))

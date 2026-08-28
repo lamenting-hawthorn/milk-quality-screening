@@ -27,9 +27,12 @@ classifiers = [
   "Topic :: Scientific/Engineering :: Information Analysis",
 ]
 dependencies = [
+  "fastapi>=0.118,<1",
   "numpy>=1.26",
   "openpyxl>=3.1",
   "pandas>=2.2",
+  "pydantic>=2.11,<3",
+  "uvicorn>=0.37,<1",
   "xlrd>=2.0.1",
 ]
 
@@ -39,6 +42,7 @@ reporting = [
   "reportlab>=4.0",
 ]
 dev = [
+  "httpx>=0.28,<1",
   "pytest>=8.0",
   "pytest-cov>=5.0",
   "ruff>=0.9",
@@ -70,7 +74,7 @@ testpaths = ["tests"]
 
 [tool.coverage.run]
 branch = true
-source = ["pipeline", "build_report", "supabase_pipeline"]
+source = ["pipeline", "build_report", "supabase_pipeline", "milkline_web"]
 
 [tool.coverage.report]
 show_missing = true

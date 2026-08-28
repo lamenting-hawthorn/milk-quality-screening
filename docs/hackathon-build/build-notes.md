@@ -89,3 +89,15 @@
 - Recomputed quantity-dependent synthetic fields after the low-volume override and proved byte-stable regeneration with matching SHA-256 values across consecutive runs.
 - Verification: full local suite `51 passed`; Ruff clean. Adapter tests prove donor pin/scenario/digest, January-March-only April history, stable IDs/evidence hashes, direct donor parity, explicit invalid report, and inert injection text.
 - Proof layer: unit and local deterministic integration. Web/API/browser/hosted behavior remains unproven.
+
+## 2026-08-28 — Checklist items 3–5 completed
+
+- Added a same-origin FastAPI shell with fail-closed production configuration, additive SQLite schema migration, required-table/column health checks, session-free `/healthz`, opaque anonymous cookies, derived CSRF, exact Origin/Host/content-type/generation enforcement, 32 KiB actual-body limits, bounded in-process rates, security headers, and sanitized error envelopes.
+- Added report validation, idempotent donor screening, bounded neutral case filtering, evidence retrieval, and explicit no-case/non-safety behavior. The service calls only the pinned adapter; donor CLI persistence and broad case status paths remain untouched.
+- Replaced the originally specified stateless draft with a revocable pending nonce lifecycle. The signed capability remains in page memory and will be omitted from WebMCP results; cancel marks it canceled, replay returns 409, and no decision or receipt is written.
+- Added one `BEGIN IMMEDIATE` approval transaction binding session/generation, report, run, case/evidence versions, proposal, action, nonce, and request digest. Concurrent identical approvals return one receipt; changed replay, stale evidence, cross-session use, missing capability, canceled capability, and reset-old-cookie/token paths fail closed.
+- Tightened the static spec to match the implemented revocable capability and honest anonymous browser-confirmation boundary. No claim of authenticated human identity is made.
+- Verification: full local suite `91 passed`; Ruff clean. Negative coverage includes malformed/signed-scalar/non-canonical/expired/overlong capabilities, production config, missing/wrong Origin/Host/CSRF/generation/content type, oversized body with headers, invalid report, schema loss health failure, two-session isolation, exact-once concurrency, cancellation, stale evidence, and reset revocation.
+- Hardened the fixture contract with per-report schema fingerprints plus engine/methodology/partition validation, and exposed the seeded malicious note only as explicitly labelled untrusted report data. Canonical receipts now include report/run/case/evidence versions and fired rule IDs.
+- Security scan found only expected variable names for `token`/`signing_key`; no committed credential value. Pinned `pipeline.py`, `synthetic_data.py`, and `case_workflow.py` have no diff.
+- Proof layer: unit and local API/SQLite integration. The React UI, native WebMCP browser surface, Render runtime, and real agent behavior remain HOLD.
