@@ -4,7 +4,7 @@ Snapshot: 2026-08-28. This ledger separates what was directly verified from what
 
 ## Candidate
 
-- Application candidate: current committed head of `codex/milkline-webmcp` (record the final SHA after review)
+- Application candidate: `93c04df78be209f88e09bc4b2422dcd03190a695`
 - Branch: `codex/milkline-webmcp`
 - Donor baseline: `481ac10a7c95289385f59a623dfc6ecd9ef25540`
 - Fixture: `milkline-v1`, 1,200 synthetic records, January–April 2026
@@ -21,7 +21,7 @@ Snapshot: 2026-08-28. This ledger separates what was directly verified from what
 | Deployment contract | `render.yaml` against current Render JSON schema | Passed |
 | Fresh checkout | Locked Python install, locked Node install, production web bundle | Passed |
 | Local runtime | `/healthz`, document, assets, favicon, security headers | Passed |
-| Manual real browser | validate → screen → filter → evidence → draft → confirm → receipt | Passed |
+| Manual real browser | exact-candidate validate → screen → filter → evidence → draft → cancel/no receipt → redraft → confirm → receipt | Passed in Chromium; trace captured |
 | Local restart | receipt before and after Uvicorn restart on the same SQLite path | Same ID: `receipt_16dbf099aaa4bddcdf93` |
 | Browser runtime | console after complete journey | 0 errors, 0 warnings |
 | Native WebMCP discovery | Codex in-app browser against the final local bundle | State-valid catalogs observed from 2 to 6 tools; no approve/reset/release tool |
@@ -37,6 +37,8 @@ The frontend suite includes strict tool schemas, state-valid tool catalogs, regi
 - `output/playwright/milkline-draft.png` — editable “Not recorded” browser dialog.
 - `output/playwright/milkline-receipt.png` — evidence workspace and browser-confirmed receipt.
 - `output/playwright/milkline-final-receipt.png` — restart-recovered receipt state.
+- `.playwright-cli/page-2026-08-28T17-08-11-527Z.png` — exact-candidate (`93c04df`) confirmed-receipt viewport.
+- `.playwright-cli/traces/trace-1787936721549.trace` — exact-candidate Chromium trace covering cancel/no-receipt and confirm/one-receipt behavior; paired network log is in the same directory.
 
 These are local manual-browser captures. Replace or supplement them with hosted/native-WebMCP captures for the final Devpost entry.
 

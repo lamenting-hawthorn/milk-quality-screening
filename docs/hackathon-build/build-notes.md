@@ -129,3 +129,11 @@
 - Verification after fixes: Ruff clean; 110 Python tests passed with one known TestClient deprecation warning; 10 Vitest tests passed; TypeScript/Vite production build passed; Render blueprint schema passed; diff check passed.
 - The 11-row eval dataset currently proves contract shape and forbidden-tool vocabulary only. Repeated model-driven prompt runs and a scored failure rate remain HOLD until a supported hosted agent is available; checklist item 8 remains open for that reason.
 - Final-veto follow-up removed three product-contract gaps: report status is now scoped to the browser's recorded decisions, a new demo session returns a fresh available-report snapshot without deleting the shared deterministic cache, and evidence cards/tool results expose their report and run IDs. The bootstrap specification now matches the tested replay-to-receipt behavior instead of promising automatic workspace restoration.
+
+## 2026-08-28 — Exact-candidate Chromium trace captured
+
+- Bound the final local manual-fallback run to committed candidate `93c04df78be209f88e09bc4b2422dcd03190a695` and a fresh SQLite database.
+- Exercised April validation, screening, the two-case regular-volume filter, evidence inspection, draft creation, cancel/no-receipt, redrafting, human confirmation, and the single canonical receipt in real Chromium.
+- The confirmed receipt visibly carried report/run provenance plus period, method, engine, fired rules, timestamp, and anonymous-browser identity; the report status changed from `screened` to `recorded` only after confirmation.
+- Captured the Playwright trace, network log, and final receipt viewport under `.playwright-cli/`; the completed journey produced zero browser console errors and zero warnings.
+- This is exact-candidate local manual-browser proof. It does not replace the still-open final-candidate native WebMCP invocation, supported-agent eval, or hosted Render gates.
