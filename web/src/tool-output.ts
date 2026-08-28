@@ -38,6 +38,8 @@ export function projectToolData(operation: ToolName, data: unknown): unknown {
     const evidence = data as Evidence;
     return {
       case_id: evidence.case_id,
+      report_id: evidence.report_id,
+      run_id: evidence.run_id,
       evidence_version: evidence.evidence_version,
       society_id: evidence.society_id,
       period: evidence.period,

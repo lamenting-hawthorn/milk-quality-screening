@@ -314,16 +314,16 @@ export default function App() {
 
   const resetDemo = async () => {
     const current = stateRef.current;
-    if (!current.session || !window.confirm("Reset this browser's synthetic decisions and start again?")) return;
+    if (!current.session || !window.confirm("Clear this browser's synthetic decisions and start a new session?")) return;
     try {
-      const response = await request<{ session_generation: number; csrf_token: string }>("/api/demo/reset", {
+      const response = await request<{ reports: Report[]; session_generation: number; csrf_token: string }>("/api/demo/reset", {
         method: "POST",
         body: JSON.stringify({ confirmation: "RESET_SYNTHETIC_DEMO" }),
       }, current.session);
       await commit((workspace) => ({
         ...initialState,
         loading: false,
-        reports: workspace.reports,
+        reports: response.data.reports,
         selectedReportId: "facility-alpha-2026-04",
         session: { csrf: response.data.csrf_token, generation: response.data.session_generation },
         limitation: workspace.limitation,
@@ -349,7 +349,7 @@ export default function App() {
           <span aria-hidden="true" />
           {state.webmcpAvailable ? "Agent-ready · WebMCP" : "Manual review mode"}
         </div>
-        <button className="quiet-button" type="button" disabled={Boolean(state.busy || state.draft)} onClick={resetDemo}>Reset demo</button>
+        <button className="quiet-button" type="button" disabled={Boolean(state.busy || state.draft)} onClick={resetDemo}>New demo session</button>
       </header>
 
       <section className="hero" aria-labelledby="desk-title">
@@ -585,7 +585,7 @@ function applyOperation(
   }
   if (operation === "screen_report") {
     next.run = response.data as ScreenRun;
-    next.reports = state.reports.map((report) => report.report_id === input.report_id ? { ...report, status: "reviewed" } : report);
+    next.reports = state.reports.map((report) => report.report_id === input.report_id ? { ...report, status: "screened" } : report);
     next.cases = []; next.caseNotice = null; next.caseEmptyReason = null; next.selectedCaseIds = []; next.evidence = {}; next.receipt = null;
   }
   if (operation === "list_cases") {
@@ -736,7 +736,7 @@ function EvidenceCard({ evidence, draftDisabled, onDraft, onReceipt }: { evidenc
     </dl>
     <div className="rules"><small>Fired screening rules</small>{evidence.evidence.rule_ids.map((rule) => <span title={evidence.rule_thresholds[rule]} key={rule}>{rule}</span>)}</div>
     <div className="missing"><small>Still missing</small><ul>{evidence.evidence.missing_evidence.map((item) => <li key={item}>{item}</li>)}</ul></div>
-    <p className="source">Source: {evidence.evidence.source} · {evidence.evidence.screening_date}, {evidence.evidence.shift}</p>
+    <p className="source">Report: {evidence.report_id} · Run: {evidence.run_id}<br />Source: {evidence.evidence.source} · {evidence.evidence.screening_date}, {evidence.evidence.shift}</p>
     {evidence.status === "DECIDED" ? <button type="button" className="small-action" onClick={onReceipt}>Open receipt</button> : <button type="button" className="draft-action" disabled={draftDisabled} onClick={onDraft}>Prepare controlled resample <span aria-hidden="true">↗</span></button>}
   </article>;
 }

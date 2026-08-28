@@ -126,7 +126,7 @@ As a supervisor, I want to select a reporting period and see whether its data is
 
 Acceptance criteria:
 
-- The report list distinguishes available, not-yet-reviewed, invalid, and reviewed periods.
+- The report list distinguishes available, screened, and invalid periods. Screened status is scoped to the current browser session; the shared deterministic run cache never leaks another session's review status.
 - Selecting a period updates the visible report context before any investigation begins.
 - Validation shows the period, row coverage, required-field status, warnings, and whether screening may proceed.
 - If required data is missing or invalid, MilkLine says “Cannot review this report yet,” identifies the blocking fields, and does not offer screening or drafting actions.

@@ -52,15 +52,23 @@ class MilkLineService:
             (Path(__file__).resolve().parents[1] / "demo_data" / "invalid_report.json").read_text(encoding="utf-8")
         )
 
-    def reports(self) -> list[dict[str, Any]]:
+    def reports(self, session_hash: str) -> list[dict[str, Any]]:
         reports = list_reports(self.fixture)
         with self.database.connection() as connection:
-            reviewed = {
+            screened = {
                 row["report_id"]
-                for row in connection.execute("SELECT DISTINCT report_id FROM analysis_runs").fetchall()
+                for row in connection.execute(
+                    """
+                    SELECT DISTINCT case_data.report_id
+                    FROM case_decisions AS decision
+                    JOIN review_cases AS case_data ON case_data.case_id = decision.case_id
+                    WHERE decision.session_hash = ?
+                    """,
+                    (session_hash,),
+                ).fetchall()
             }
         for report in reports:
-            report["status"] = "reviewed" if report["report_id"] in reviewed else "available"
+            report["status"] = "screened" if report["report_id"] in screened else "available"
         reports.append(
             {
                 "report_id": self.invalid_report["report_id"],
@@ -240,6 +248,8 @@ class MilkLineService:
         receipt = self._receipt_for_case(session.session_hash, case_id)
         return {
             **case,
+            "report_id": report_id,
+            "run_id": run_id,
             "rule_thresholds": {
                 rule_id: RULE_THRESHOLDS[rule_id] for rule_id in case["evidence"]["rule_ids"]
             },

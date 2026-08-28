@@ -194,7 +194,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             database.touch_session(row["session_hash"])
         generation = int(row["generation"])
         data = {
-            "reports": runtime.service.reports(),
+            "reports": runtime.service.reports(row["session_hash"]),
             "selected_report_id": "facility-alpha-2026-04",
             "session_generation": generation,
             "csrf_token": csrf_token(active_settings.signing_key, raw_session, generation),
@@ -216,7 +216,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/reports")
     def reports(session: SessionContext = Depends(require_session)):
-        return success(runtime.service.reports(), session.generation)
+        return success(runtime.service.reports(session.session_hash), session.generation)
 
     @app.post("/api/reports/{report_id}/validate")
     def validate_report(
@@ -349,6 +349,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise DomainError("STALE_CONTEXT", "The browser session was already reset.", 409)
         data = {
             "reset": True,
+            "reports": runtime.service.reports(session_hash(new_raw_session)),
             "selected_report_id": "facility-alpha-2026-04",
             "session_generation": new_generation,
             "csrf_token": csrf_token(active_settings.signing_key, new_raw_session, new_generation),

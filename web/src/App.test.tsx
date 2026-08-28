@@ -62,7 +62,7 @@ beforeEach(() => {
       notice: emptyCases ? "No cases match these filters; this is not proof of safety." : "Screening only.",
     }, { report_id: report.report_id, run_id: "run_example" });
     if (url.includes("/evidence?")) return success({
-      ...reviewCase, case_version: 1, evidence_digest: "digest", society_name: "Synthetic Society 102",
+      ...reviewCase, report_id: report.report_id, run_id: "run_example", case_version: 1, evidence_digest: "digest", society_name: "Synthetic Society 102",
       evidence: {
         measurements: { qty_l: 42, fat_pct: 4.1, snf_pct: 7.1, clr: 23.2 },
         baseline: { qty_l: 40, fat_pct: 4.2, snf_pct: 8.5, clr: 27.4 },

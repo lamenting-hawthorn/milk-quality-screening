@@ -86,7 +86,6 @@ def test_same_consumed_nonce_with_changed_wording_is_rejected(app_harness):
         json=_approval_payload(draft),
         headers=app_harness.mutation_headers,
     )
-
     changed = app_harness.client.post(
         f"/api/cases/{case['case_id']}/approve",
         json=_approval_payload(draft, "Different wording after the fact."),
@@ -201,6 +200,8 @@ def test_reset_revokes_old_cookie_and_removes_session_receipt(app_harness):
         json=_approval_payload(draft),
         headers=app_harness.mutation_headers,
     )
+    before_reset = app_harness.client.get("/api/reports").json()["data"]
+    assert next(report for report in before_reset if report["report_id"] == "facility-alpha-2026-04")["status"] == "screened"
     old_cookie = app_harness.client.cookies.get(app_harness.settings.cookie_name)
 
     reset = app_harness.client.post(
@@ -224,6 +225,9 @@ def test_reset_revokes_old_cookie_and_removes_session_receipt(app_harness):
     assert reset.status_code == 200
     assert replay.status_code == 401
     assert old_capability_on_new_session.status_code == 409
+    assert next(report for report in reset.json()["data"]["reports"] if report["report_id"] == "facility-alpha-2026-04")["status"] == "available"
+    reports = app_harness.client.get("/api/reports").json()["data"]
+    assert next(report for report in reports if report["report_id"] == "facility-alpha-2026-04")["status"] == "available"
     with sqlite3.connect(app_harness.settings.db_path) as connection:
         assert connection.execute("SELECT COUNT(*) FROM case_decisions").fetchone()[0] == 0
         assert connection.execute("SELECT COUNT(*) FROM sessions WHERE revoked = 1").fetchone()[0] == 1

@@ -100,6 +100,8 @@ export interface CaseList {
 }
 
 export interface Evidence {
+  report_id: string;
+  run_id: string;
   case_id: string;
   case_version: number;
   evidence_version: string;

@@ -148,7 +148,7 @@ describe("WebMCP input and lifecycle", () => {
     expect(JSON.stringify(draft)).not.toContain("capability");
 
     const evidence = projectToolData("get_case_evidence", {
-      case_id: "case_1", evidence_version: "ev_1", society_id: "DCS-102", period: "2026-04",
+      report_id: run.report_id, run_id: run.run_id, case_id: "case_1", evidence_version: "ev_1", society_id: "DCS-102", period: "2026-04",
       category: "LOW_DENSITY_COMPOSITION_SCREEN", priority: "REVIEW", reason: "Measured density signal.",
       evidence: {
         measurements: { qty_l: 42, fat_pct: 4.1, snf_pct: 7.1, clr: 23.2 },
@@ -158,6 +158,7 @@ describe("WebMCP input and lifecycle", () => {
       },
       rule_thresholds: { R1: "z_snf < -2.0 and SNF < 8.0", R7: "z_clr < -2.0 and CLR < 25" }, status: "OPEN",
     });
+    expect(evidence).toMatchObject({ report_id: run.report_id, run_id: run.run_id });
     expect(JSON.stringify(evidence).length).toBeLessThan(1500);
     const samples: Array<[Parameters<typeof projectToolData>[0], unknown]> = [
       ["list_reports", [{ report_id: "facility-alpha-2026-04", period: "2026-04", label: "April", row_count: 300, report_hash: "private", synthetic: true, status: "available" }]],

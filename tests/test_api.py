@@ -63,14 +63,14 @@ def test_bootstrap_prunes_expired_session_rows(app_harness):
         assert connection.execute("SELECT 1 FROM sessions WHERE session_hash = ?", (hashed_session,)).fetchone() is None
 
 
-def test_report_catalog_exposes_invalid_sample_and_reviewed_state(app_harness):
+def test_report_catalog_exposes_invalid_sample_without_leaking_shared_run_state(app_harness):
     initial = app_harness.client.get("/api/reports").json()["data"]
     assert next(report for report in initial if report["report_id"] == "facility-alpha-invalid")["status"] == "invalid"
     assert next(report for report in initial if report["report_id"] == "facility-alpha-2026-04")["status"] == "available"
 
     app_harness.validate_and_screen()
-    reviewed = app_harness.client.get("/api/reports").json()["data"]
-    assert next(report for report in reviewed if report["report_id"] == "facility-alpha-2026-04")["status"] == "reviewed"
+    after_screen = app_harness.client.get("/api/reports").json()["data"]
+    assert next(report for report in after_screen if report["report_id"] == "facility-alpha-2026-04")["status"] == "available"
 
 
 def test_report_screening_and_bounded_case_filters(app_harness):
