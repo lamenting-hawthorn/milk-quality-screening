@@ -1,0 +1,10 @@
+{
+  "blocking_fields": [
+    "qty"
+  ],
+  "eligible": false,
+  "message": "Cannot review this report yet; qty contains a non-finite value.",
+  "period": "2026-04",
+  "report_id": "facility-alpha-invalid",
+  "synthetic": true
+}

@@ -18,7 +18,7 @@
   Acceptance: Donor source and MIT license are present at the pinned baseline; planning documents remain intact; the active branch is `codex/milkline-webmcp`; no unrelated files are lost.
   Verify: Inspect `git status`, `git log -1`, the donor SHA, license, and exact working-tree diff before implementation.
 
-- [ ] **2. Prove the donor engine seam and deterministic demo fixture**
+- [x] **2. Prove the donor engine seam and deterministic demo fixture**
   Spec ref: `spec.md > Canonical Data And Engine Integration`
   What to build: Add the narrow engine adapter and a reproducible January-April synthetic fixture/manifest around unchanged `pipeline.analyze_month()`, including the versioned second repeated-density case and inert injection text.
   Acceptance: The fixture has 1,200 synthetic records; April uses only January-March history; at least two repeated-density review cases remain; low volume is only a quantity filter/priority adjustment; hashes and evidence are reproducible.

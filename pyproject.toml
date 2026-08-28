@@ -61,6 +61,9 @@ Source = "https://github.com/lamenting-hawthorn/milk-quality-screening"
 [tool.setuptools]
 py-modules = ["pipeline", "build_report", "supabase_pipeline", "synthetic_data", "demo", "case_workflow"]
 
+[tool.setuptools.packages.find]
+include = ["milkline_web*"]
+
 [tool.pytest.ini_options]
 addopts = "-ra --strict-markers"
 testpaths = ["tests"]

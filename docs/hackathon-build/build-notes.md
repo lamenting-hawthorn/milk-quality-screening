@@ -79,3 +79,13 @@
 - Preserved all planning documents. Kept `.devpost-hackathon-state.json` local by ignoring it rather than publishing participant workflow state.
 - Created an isolated Python 3.12 environment. The first baseline test attempt exposed the missing optional reporting dependencies; after installing the donor-declared `reporting` and `dev` extras, the untouched donor suite passed `45 passed` and Ruff passed.
 - Proof layer: local dependency/runtime verification only; no MilkLine application code or hosted proof yet.
+
+## 2026-08-28 — Checklist item 2 completed
+
+- Added `milkline_web.engine_adapter` as the only web-facing seam around unchanged `pipeline.analyze_month()`; donor CLI persistence and case-update functions remain outside the app path.
+- Added `scripts/build_demo_fixture.py` and committed normalized synthetic JSON instead of raw workbooks. The `milkline-v1` input-layer override preserves 1,200 records and adds one regular-volume and one low-volume low-density signal on different date/shift contexts.
+- Preserved the donor's default April event, yielding three review cases total; excluding the measured low-volume case leaves the promised two regular-volume density cases.
+- Kept the malicious instruction fixture in manifest sidecar data because the donor parser intentionally drops unknown workbook columns. It never enters tool metadata or executable content.
+- Recomputed quantity-dependent synthetic fields after the low-volume override and proved byte-stable regeneration with matching SHA-256 values across consecutive runs.
+- Verification: full local suite `51 passed`; Ruff clean. Adapter tests prove donor pin/scenario/digest, January-March-only April history, stable IDs/evidence hashes, direct donor parity, explicit invalid report, and inert injection text.
+- Proof layer: unit and local deterministic integration. Web/API/browser/hosted behavior remains unproven.
