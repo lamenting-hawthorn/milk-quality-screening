@@ -48,6 +48,7 @@ Codex also found and fixed concrete issues during review: ambiguous duplicate-ke
 - Different tool paths for repeated-density prioritization and missing-evidence investigation.
 - An inert prompt-injection fixture that is labelled and displayed as untrusted data.
 - An agent-created but agent-unapprovable draft, with editable native dialog, cancel/no-write behavior, and exactly-once browser-confirmed receipt.
+- A lightweight 3D evidence-state scene that follows real workspace state without presenting screening as a good/bad milk verdict.
 - Same-origin FastAPI/React service, SQLite persistence, health checks, manual fallback, and a one-service Render blueprint.
 
 ## Architecture
@@ -82,7 +83,7 @@ Render builds the React bundle and serves it from the same FastAPI process. A pe
 
 - Python lint: clean.
 - Backend/donor/API/security suite: 110 tests passed; one known Starlette TestClient deprecation warning.
-- Frontend suite: 10 tests passed.
+- Frontend suite: 11 tests passed.
 - TypeScript and Vite production build: passed.
 - Render blueprint schema validation: passed.
 - Fresh-checkout install/build/start/health/manual approval/restart receipt replay: passed.

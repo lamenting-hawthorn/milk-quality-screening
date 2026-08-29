@@ -4,7 +4,7 @@ Snapshot: 2026-08-28. This ledger separates what was directly verified from what
 
 ## Candidate
 
-- Application candidate: `93c04df78be209f88e09bc4b2422dcd03190a695`
+- Application candidate: `4d6380c2615d5e996f863048654c6c5b91808569`
 - Branch: `codex/milkline-webmcp`
 - Donor baseline: `481ac10a7c95289385f59a623dfc6ecd9ef25540`
 - Fixture: `milkline-v1`, 1,200 synthetic records, January–April 2026
@@ -16,7 +16,7 @@ Snapshot: 2026-08-28. This ledger separates what was directly verified from what
 | --- | --- | --- |
 | Static | Ruff over repository | Passed |
 | Unit/local integration | Donor, adapter, API, session, approval, database, security, eval-contract tests | 110 passed; one Starlette TestClient deprecation warning |
-| Frontend unit | WebMCP lifecycle/output and React approval-recovery tests | 10 passed |
+| Frontend unit | WebMCP lifecycle/output, React approval recovery, and truthful evidence-scene states | 11 passed |
 | Build | TypeScript plus Vite production bundle | Passed |
 | Deployment contract | `render.yaml` against current Render JSON schema | Passed |
 | Fresh checkout | Locked Python install, locked Node install, production web bundle | Passed |
@@ -25,6 +25,7 @@ Snapshot: 2026-08-28. This ledger separates what was directly verified from what
 | Local restart | receipt before and after Uvicorn restart on the same SQLite path | Same ID: `receipt_16dbf099aaa4bddcdf93` |
 | Browser runtime | console after complete journey | 0 errors, 0 warnings |
 | Fresh security/readiness veto | executable candidate `93c04df`; exact diff, adversarial boundaries, claims, and demo path | Local GO; hosted/release gates remain HOLD |
+| Responsive visual veto | evidence-state candidate `4d6380c`; 320, 521, 700, and 1440 px renders plus invalid-report state | Local GO after overlap, clipping, and error-state fixes |
 | Native WebMCP discovery | Codex in-app browser against the final local bundle | State-valid catalogs observed from 2 to 6 tools; no approve/reset/release tool |
 | Native WebMCP execution | Codex in-app browser against the immediately preceding candidate | Validate, screen, filter, inspect, draft, cancel, and no-receipt calls passed with synchronized UI |
 | Final browser states | Current bundle in Codex in-app browser | Invalid report stopped visibly; empty result carried non-safety caution; receipt displayed period, method, engine, rules, and anonymous identity |

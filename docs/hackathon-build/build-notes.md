@@ -137,3 +137,10 @@
 - The confirmed receipt visibly carried report/run provenance plus period, method, engine, fired rules, timestamp, and anonymous-browser identity; the report status changed from `screened` to `recorded` only after confirmation.
 - Captured the Playwright trace, network log, and final receipt viewport under `.playwright-cli/`; the completed journey produced zero browser console errors and zero warnings.
 - This is exact-candidate local manual-browser proof. It does not replace the still-open final-candidate native WebMCP invocation, supported-agent eval, or hosted Render gates.
+
+## 2026-08-29 — Grounded evidence-state scene added
+
+- Added a lightweight CSS-3D cow and sample-vial scene without a Three.js dependency. It reflects real workflow state rather than inventing random measurements or claiming that the milk is good or bad.
+- The live labels distinguish unscreened, structure-verified, working, review-needed, unrecorded-draft, recorded-follow-up, and stopped/error states. The visual milk sample stays neutral; only the evidence-state accent changes.
+- A fresh reviewer rejected the first responsive draft because the scene overlapped the non-diagnostic safety note at intermediate widths and clipped at 320 px. The shared layout now stacks through 760 px, shrinks safely at 320 px, and uses a one-column mobile report list.
+- Direct Chromium captures at 320, 521, 700, and 1440 px show the corrected layout. Eleven frontend tests, the production build, and a zero-error browser console passed; the reviewer approved candidate `4d6380c2615d5e996f863048654c6c5b91808569` for the local visual layer.
