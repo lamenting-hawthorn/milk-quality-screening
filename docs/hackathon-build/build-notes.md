@@ -144,3 +144,11 @@
 - The live labels distinguish unscreened, structure-verified, working, review-needed, unrecorded-draft, recorded-follow-up, and stopped/error states. The visual milk sample stays neutral; only the evidence-state accent changes.
 - A fresh reviewer rejected the first responsive draft because the scene overlapped the non-diagnostic safety note at intermediate widths and clipped at 320 px. The shared layout now stacks through 760 px, shrinks safely at 320 px, and uses a one-column mobile report list.
 - Direct Chromium captures at 320, 521, 700, and 1440 px show the corrected layout. Eleven frontend tests, the production build, and a zero-error browser console passed; the reviewer approved candidate `4d6380c2615d5e996f863048654c6c5b91808569` for the local visual layer.
+
+## 2026-08-29 — Exact-candidate native WebMCP chain and public branch
+
+- Exercised the final local application candidate through native `document.modelContext` in Codex's in-app browser: validate → screen → bounded filter → evidence → draft → visible cancel → `NO_RECEIPT` → redraft → visible browser confirmation → canonical receipt retrieval.
+- The adversarial report instruction stayed untrusted evidence data. The agent result omitted the signed approval capability, and the tool catalog never exposed an approval, release, rejection, diagnosis, or reset operation.
+- Browser confirmation created receipt `receipt_1f100f774733982a1f00`, bound to report `facility-alpha-2026-04`, run `run_2839fd771a623b0ddfe6`, evidence `ev_9bb63d8433f47024c2b6`, rules `R1` and `R7`, and `approval_source: BROWSER_CONFIRMATION`.
+- Confirmed the responsive page at a real 1440 × 900 browser viewport after removing accidental mobile emulation from the test session; the app fills the landscape viewport.
+- Published branch `codex/milkline-webmcp` at `8ba798b0cb35f14f81ef34b0fd173a36312a0a8e`. Render deployment, hosted restart, Chrome/ChatGPT proof, repeated supported-model evals, and the public video remain HOLD.

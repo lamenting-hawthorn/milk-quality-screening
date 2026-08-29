@@ -89,7 +89,7 @@ Render builds the React bundle and serves it from the same FastAPI process. A pe
 - Fresh-checkout install/build/start/health/manual approval/restart receipt replay: passed.
 - Manual browser console after the complete journey: 0 errors, 0 warnings.
 
-The final local bundle was discovered natively through `document.modelContext` in Codex's in-app browser, including state-valid catalog changes and the absence of any approval tool. The immediately preceding candidate also completed native validate, screen, filter, evidence, draft, cancel, and no-receipt calls with synchronized UI. Chrome/ChatGPT and hosted Render results remain explicitly pending until the public candidate is deployed.
+The final local application candidate completed a native `document.modelContext` chain in Codex's in-app browser: validate, screen, filter, inspect evidence, draft, visibly cancel, verify `NO_RECEIPT`, redraft, visibly confirm, and retrieve the canonical receipt. State-valid catalog changes remained synchronized with the page, and no approval tool ever appeared. Chrome/ChatGPT and hosted Render results remain explicitly pending until the public candidate is deployed.
 
 ## Public Demo Link
 
@@ -97,11 +97,9 @@ TODO — deploy the frozen candidate to Render and paste the HTTPS URL here.
 
 ## Public Repository Link
 
-TODO — publish the final reviewed head of `codex/milkline-webmcp`, then use:
-
 `https://github.com/lamenting-hawthorn/milk-quality-screening/tree/codex/milkline-webmcp`
 
-The repository already carries an MIT `LICENSE`; confirm GitHub detects it in the repository About section.
+Verified public at commit `8ba798b0cb35f14f81ef34b0fd173a36312a0a8e`. The repository carries an MIT `LICENSE`.
 
 ## Demo Video
 
@@ -130,7 +128,7 @@ Local draft/receipt captures currently exist under `output/playwright/`; replace
 
 ## Submission Readiness Notes
 
-Current state: locally runnable candidate with a complete manual workflow, local native WebMCP discovery, and a native call-chain proof against the immediately preceding candidate. The public-branch push, Render deployment, hosted supported-agent run, Chrome DevTools captures, hosted restart receipt, and public video are still required. Until those exist, hosted/Chrome/ChatGPT claims remain HOLD.
+Current state: publicly available branch with a complete local manual workflow and an exact-application-candidate native WebMCP call chain in Codex's in-app browser. Render deployment, hosted supported-agent run, Chrome DevTools captures, hosted restart receipt, and the public video are still required. Until those exist, hosted/Chrome/ChatGPT claims remain HOLD.
 
 Do not submit this draft until every required URL is public and verified.
 
@@ -153,7 +151,7 @@ Official requirements fetched from Devpost on 2026-08-28:
 - **Existing-project update explanation:** “Built a new same-origin React/FastAPI investigation product on the pinned open-source screening engine. Added seven state-aware native WebMCP tools, shared UI/tool state, synthetic demo evidence, an agent-unapprovable human confirmation boundary, exactly-once receipts, adversarial tests, and reproducible Render packaging.”
 - **Live URL (required):** TODO Render HTTPS URL.
 - **Testing instructions (optional):** Use the Judge journey above; no credentials required.
-- **Public repo URL (required):** TODO public candidate branch URL.
+- **Public repo URL (required):** `https://github.com/lamenting-hawthorn/milk-quality-screening/tree/codex/milkline-webmcp`
 - **Agents/clients tested (required):** Codex in-app browser (local native WebMCP discovery and native call chain). Add ChatGPT and Google Chrome only after each is actually exercised against the hosted build.
 - **AI tools used (required):** Codex with GPT-5.6 Sol for implementation/orchestration and Luna Max subagents for independent architecture, WebMCP, and security review. Add ChatGPT only after it is actually used in the hosted WebMCP run.
 - **Learning level (required):** Proposed `Significant`; participant to confirm.
