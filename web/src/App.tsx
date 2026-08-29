@@ -207,6 +207,19 @@ export default function App() {
 
   const selectedReport = state.reports.find((report) => report.report_id === state.selectedReportId) ?? null;
   const selectedEvidence = state.selectedCaseIds.map((caseId) => state.evidence[caseId]).filter(Boolean);
+  const sceneStage: EvidenceSceneStage = state.error
+    ? "stopped"
+    : state.receipt
+    ? "recorded"
+    : state.draft
+      ? "awaiting"
+      : state.busy
+        ? "working"
+        : state.run
+          ? "review"
+          : state.validation
+            ? "verified"
+            : "ready";
 
   const runManual = (operation: ToolName, input: OperationInput, trigger?: HTMLElement | null) => {
     if (operation === "draft_case_followup") lastDraftTrigger.current = trigger ?? null;
@@ -358,7 +371,10 @@ export default function App() {
           <p className="eyebrow">Facility Alpha · synthetic demonstration</p>
           <h1 id="desk-title">A clearer line from signal<br />to <em>responsible follow-up.</em></h1>
         </div>
-        <p className="hero-note">{state.limitation}</p>
+        <div className="hero-aside">
+          <EvidenceScene stage={sceneStage} />
+          <p className="hero-note">{state.limitation}</p>
+        </div>
       </section>
 
       {state.error && (
@@ -712,6 +728,43 @@ function timeLabel(value: string): string {
 
 function LoadingDesk() {
   return <main className="loading-desk"><span className="mark">ML</span><p>Opening the evidence desk…</p></main>;
+}
+
+type EvidenceSceneStage = "ready" | "verified" | "working" | "review" | "awaiting" | "recorded" | "stopped";
+
+const evidenceSceneCopy: Record<EvidenceSceneStage, string> = {
+  ready: "Report ready — evidence not screened",
+  verified: "Structure verified — no quality conclusion",
+  working: "Evidence operation in progress",
+  review: "Screening signals require review",
+  awaiting: "Draft prepared — not recorded",
+  recorded: "Controlled follow-up recorded",
+  stopped: "Operation stopped — review the error below",
+};
+
+function EvidenceScene({ stage }: { stage: EvidenceSceneStage }) {
+  return <div className={`evidence-scene ${stage}`} role="status" aria-live="polite" aria-label={evidenceSceneCopy[stage]}>
+    <div className="scene-field" aria-hidden="true">
+      <svg className="scene-cow" viewBox="0 0 150 90">
+        <g fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M27 38c0-14 12-23 30-23h36c17 0 29 10 29 25v16H27Z" />
+          <path d="M118 29h17c8 0 12 6 12 13v10h-26" />
+          <path d="m136 29 7-8m-13 8-4-10M40 56v25m18-25v25m45-25v25m17-25v25M27 32 15 22m0 0 3 15" />
+          <path d="M55 16c4 10 10 14 19 14s15-4 19-14" />
+          <circle cx="137" cy="39" r="1.5" fill="currentColor" stroke="none" />
+        </g>
+      </svg>
+      <div className="sample-vial">
+        <span className="vial-cap" />
+        <span className="milk-sample" />
+        <span className="scan-line" />
+      </div>
+      <span className="scene-orbit orbit-one" />
+      <span className="scene-orbit orbit-two" />
+      <span className="scene-seal">{stage === "recorded" ? "✓" : "ML"}</span>
+    </div>
+    <p><span>Live evidence state</span>{evidenceSceneCopy[stage]}</p>
+  </div>;
 }
 
 function EmptyPanel({ title, body }: { title: string; body: string }) {

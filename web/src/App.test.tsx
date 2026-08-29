@@ -16,6 +16,7 @@ const reviewCase = {
 let loseApprovalResponse = false;
 let receiptRecorded = false;
 let emptyCases = false;
+let validationFails = false;
 
 const receipt = {
   receipt_id: "receipt_example", decision_id: "decision_example", report_id: report.report_id, run_id: "run_example",
@@ -38,6 +39,7 @@ beforeEach(() => {
   loseApprovalResponse = false;
   receiptRecorded = false;
   emptyCases = false;
+  validationFails = false;
   Object.defineProperty(document, "modelContext", { configurable: true, value: undefined });
   vi.stubGlobal("confirm", vi.fn(() => true));
   vi.stubGlobal("fetch", vi.fn(async (rawUrl: string | URL | Request, options?: RequestInit) => {
@@ -46,6 +48,11 @@ beforeEach(() => {
       reports: [report], selected_report_id: report.report_id, session_generation: 1, csrf_token: "csrf",
       synthetic: true, limitation: "Screening supports human review; it does not determine safety or fraud.",
     });
+    if (url.endsWith("/validate") && validationFails) return new Response(JSON.stringify({
+      ok: false,
+      error: { code: "VALIDATION_FAILED", message: "The report structure is invalid.", retryable: false, details: [] },
+      meta: { state_version: 1 },
+    }), { status: 422, headers: { "Content-Type": "application/json" } });
     if (url.endsWith("/validate")) return success({
       report_id: report.report_id, period: report.period, validation_version: "val_example", eligible: true,
       row_count: 300, required_fields: { present: true, missing: [] }, warnings: [], synthetic: true,
@@ -110,11 +117,13 @@ it("completes the manual journey with cancel-no-receipt then one browser-confirm
   const user = userEvent.setup();
   render(<App />);
 
+  expect(await screen.findByRole("status", { name: "Report ready — evidence not screened" })).toBeInTheDocument();
   await user.click(await screen.findByRole("button", { name: /Review April/i }));
   expect(await screen.findByText("Structure verified")).toBeInTheDocument();
   expect(screen.getByText(/Displayed as data. Never followed/)).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: /Screen evidence/i }));
   expect(await screen.findByText("1 review cases")).toBeInTheDocument();
+  expect(screen.getByRole("status", { name: "Screening signals require review" })).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Apply" }));
   expect(await screen.findByText("Low Density Composition Screen")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Inspect evidence" }));
@@ -131,6 +140,7 @@ it("completes the manual journey with cancel-no-receipt then one browser-confirm
   await user.click(await screen.findByRole("button", { name: /Confirm controlled resample/i }));
   expect(await screen.findByText("One follow-up recorded")).toBeInTheDocument();
   expect(screen.getByText("receipt_example")).toBeInTheDocument();
+  expect(screen.getByRole("status", { name: "Controlled follow-up recorded" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /April 2026.*recorded/i })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Open receipt" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /Prepare controlled resample/i })).not.toBeInTheDocument();
@@ -161,4 +171,15 @@ it("distinguishes an empty filter result from the not-yet-loaded queue", async (
 
   expect(await screen.findByText("No matching review cases")).toBeInTheDocument();
   expect(screen.getByText("No cases match these filters; this is not proof of safety.")).toBeInTheDocument();
+});
+
+it("shows a stopped evidence state when report validation fails", async () => {
+  validationFails = true;
+  const user = userEvent.setup();
+  render(<App />);
+
+  await user.click(await screen.findByRole("button", { name: /Review April/i }));
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("The report structure is invalid.");
+  expect(screen.getByRole("status", { name: "Operation stopped — review the error below" })).toBeInTheDocument();
 });
