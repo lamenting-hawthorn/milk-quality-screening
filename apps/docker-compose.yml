@@ -1,0 +1,18 @@
+# Optional: API + Postgres. Build context is apps/ so the shared receipt templates are included.
+# Dev-only credentials below. NOT for production.
+services:
+  db:
+    image: postgres:16
+    environment: { POSTGRES_USER: dcs, POSTGRES_PASSWORD: dcs_dev_only, POSTGRES_DB: dcs }
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U dcs"], interval: 3s, retries: 20 }
+  api:
+    build: { context: ., dockerfile: api/Dockerfile }
+    environment:
+      DCS_DATABASE_URL: postgresql+psycopg://dcs:dcs_dev_only@db:5432/dcs
+      DCS_CORS_ORIGINS: http://localhost:5173
+    depends_on: { db: { condition: service_healthy } }
+    ports: ["8000:8000"]
+    volumes: [media:/data/media]
+volumes: { pgdata: {}, media: {} }
+# Seed:  docker compose run --rm api python seed.py --db postgresql+psycopg://dcs:dcs_dev_only@db:5432/dcs
