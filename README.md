@@ -190,6 +190,7 @@ See [SECURITY.md](SECURITY.md) for private vulnerability reporting and
 - [Methodology](docs/methodology.md) — rules, baseline policy, intended use, and limitations
 - [Validation experiments](docs/experiments.md) — detection benchmark, lab-record retrospective, analyser drift
 - [Field-pilot guide](docs/field-pilot.md) — prospective validation and evidence requirements
+- [Phone-photo vision](docs/vision.md) — slip/register/lab/label extraction, rapid-test strip reader, Cactus Mirage and CPU backends, synthetic evaluation
 - [Hosted deployment boundary](docs/hosted-deployment.md) — multi-tenant security prerequisites
 - [Contributing](CONTRIBUTING.md) — contributor workflow and privacy requirements
 - [Security](SECURITY.md) — vulnerability reporting and deployment responsibilities

@@ -61,8 +61,10 @@ def _shift(rows, cfg) -> Field:
 
 
 def extract_receipt(ocr: OCRResult, cfg: VisionConfig, today: date | None = None) -> ExtractionResult:
-    rows = group_rows(ocr.lines)
+    skew: dict = {}
+    rows = group_rows(ocr.lines, info=skew)
     res = ExtractionResult("receipt", backend=ocr.backend, ocr_latency_ms=ocr.latency_ms)
+    res.meta["skew_deg"] = skew["skew_deg"]
     res.fields["farmer_id"] = _farmer(rows, cfg)
     res.fields["date"] = _date(rows, cfg, today)
     res.fields["shift"] = _shift(rows, cfg)

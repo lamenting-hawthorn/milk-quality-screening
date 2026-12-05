@@ -56,10 +56,58 @@ class Row:
                 max(i.bbox[2] for i in self.items), max(i.bbox[3] for i in self.items))
 
 
-def group_rows(lines: list[OCRLine]) -> list[Row]:
-    """Merge OCR boxes that sit on the same visual row (a label and its value are often separate boxes)."""
+def estimate_skew(lines: list[OCRLine], max_deg: float = 12.0, step: float = 0.5) -> float:
+    """Page tilt in degrees from the projection profile of box centres: at the right angle text rows pile up in few bins.
+    Ties and weak evidence return 0 (no correction), so a clean upright page is never rotated."""
+    import math
+
+    if len(lines) < 6:
+        return 0.0
+    bin_h = 0.5 * sorted(line.height for line in lines)[len(lines) // 2]
+
+    def score(deg: float) -> float:
+        th = math.radians(deg)
+        bins: dict[int, int] = {}
+        for line in lines:
+            y = line.cx * math.sin(th) + line.cy * math.cos(th)
+            bins[round(y / bin_h)] = bins.get(round(y / bin_h), 0) + 1
+        return float(sum(c * c for c in bins.values()))
+
+    base = score(0.0)
+    best, best_deg = base, 0.0
+    k = 1
+    while k * step <= max_deg:
+        for deg in (k * step, -k * step):
+            sc = score(deg)
+            if sc > best:
+                best, best_deg = sc, deg
+        k += 1
+    return best_deg if best >= 1.2 * base else 0.0
+
+
+def _rotate(line: OCRLine, deg: float) -> OCRLine:
+    import math
+
+    th = math.radians(deg)
+    w, h = line.bbox[2] - line.bbox[0], line.bbox[3] - line.bbox[1]
+    cx = line.cx * math.cos(th) - line.cy * math.sin(th)
+    cy = line.cx * math.sin(th) + line.cy * math.cos(th)
+    return OCRLine(line.text, (cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2), line.confidence)
+
+
+def group_rows(lines: list[OCRLine], deskew: bool = True, info: dict | None = None) -> list[Row]:
+    """Merge OCR boxes that sit on the same visual row (a label and its value are often separate boxes).
+    A tilted page is first de-skewed: boxes (and so field bboxes) are then in the de-skewed frame; the angle is
+    written to ``info["skew_deg"]``."""
+    if info is not None:
+        info["skew_deg"] = 0.0
     if not lines:
         return []
+    deg = estimate_skew(lines) if deskew else 0.0
+    if info is not None:
+        info["skew_deg"] = deg
+    if deg:
+        lines = [_rotate(line, deg) for line in lines]
     ordered = sorted(lines, key=lambda line: line.cy)
     heights = sorted(line.height for line in ordered)
     tol = 0.6 * heights[len(heights) // 2]

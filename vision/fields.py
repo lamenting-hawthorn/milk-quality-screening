@@ -58,6 +58,8 @@ def numeric_field(name: str, raw: str | None, conf: float, cfg: VisionConfig, ra
     f = Field(name=name, raw_text=raw, confidence=float(conf), bbox=bbox)
     value, subs, notes = parse_numeric(raw)
     f.issues.extend(notes)
+    if raw.strip().endswith((".", ",")):
+        f.issues.append("truncated_number: ends with a decimal point, digits may be missing")
     if value is None:
         f.issues.append("unparseable_number")
         return _finish(f, cfg)

@@ -35,6 +35,12 @@ class VisionConfig:
     amount_abs_tolerance: float = 1.0
     # Confidence multiplier when a letter had to be read as a digit (O->0, l->1 ...): still flagged for review.
     confusable_penalty: float = 0.6
+    # Lab-printout test names we recognise (substring match, case/space/l-I-1/O-0 insensitive). Unknown names are kept as
+    # read but flagged: free text cannot be validated, so it is never silently "ok".
+    known_tests: list[str] = field(default_factory=lambda: [
+        "urea", "detergent", "surfactant", "starch", "sugar", "sucrose", "glucose", "neutral", "bicarbonate", "carbonate",
+        "salt", "chloride", "water", "freezing", "fat", "snf", "solids", "protein", "lactose", "ph", "acidity", "density",
+        "peroxide", "formalin", "formaldehyde", "melamine", "aflatoxin", "antibiotic", "ash", "alkalinity"])
 
     def for_backend(self, backend: str) -> VisionConfig:
         from dataclasses import replace

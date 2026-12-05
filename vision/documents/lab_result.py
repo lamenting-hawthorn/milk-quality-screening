@@ -12,11 +12,21 @@ from ..types import OCRResult
 UNIT = (r"mg\s*/\s*100\s*ml|g\s*/\s*100\s*ml|mg\s*/\s*kg|mg\s*/\s*l|g\s*/\s*l|ppm|ppb|%\s*(?:m\s*/\s*m|w\s*/\s*w)?|"
         r"°\s*[CH]|degree\s*[CH]|mmol\s*/\s*l|cfu\s*/\s*ml")
 QUAL = r"positive|negative|present|absent|detected|not\s*detected|nd|nil|pass|fail|within\s*limits|outside\s*limits"
-_ROW_NUM = re.compile(rf"^(?P<test>[A-Za-z][A-Za-z0-9 .()/,\-]*?)\s+(?P<val>[<>]?\s*[0-9][0-9.,]*)\s*(?P<unit>{UNIT})?\s*(?P<rest>.*)$", re.I)
-_ROW_QUAL = re.compile(rf"^(?P<test>[A-Za-z][A-Za-z0-9 .()/,\-]*?)\s+(?P<val>{QUAL})\b\s*(?P<unit>{UNIT})?\s*(?P<rest>.*)$", re.I)
+# OCR sometimes drops the spaces between cells ("Urea36.9mg/100mLColorimetric"), so separators are optional.
+_ROW_NUM = re.compile(rf"^(?P<test>[A-Za-z][A-Za-z .()/,\-]*?)\s*(?P<val>[<>]?\s*[0-9][0-9.,]*)\s*(?P<unit>{UNIT})?\s*(?P<rest>.*)$", re.I)
+_ROW_QUAL = re.compile(rf"^(?P<test>[A-Za-z][A-Za-z .()/,\-]*?)\s*(?P<val>{QUAL})\b\s*(?P<unit>{UNIT})?\s*(?P<rest>.*)$", re.I)
 _SAMPLE = re.compile(r"\b([A-Z]{1,3}-\d{3,8})\b")
 _SKIP = re.compile(r"^(sample|date|lab|laboratory|report|page|test\s+(name|parameter)|parameter|nabl|reported|customer|ref)\b", re.I)
 _DATE_ANY = r"\d{1,4}\s*[/.\-]\s*\d{1,2}\s*[/.\-]\s*\d{1,4}|\d{1,2}[\s/.\-]+[A-Za-z]{3}[a-z]*[\s/.\-,]+\d{2,4}"
+
+
+def _squash(s: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", s.lower()).replace("1", "l").replace("0", "o")
+
+
+def _known_test(test: str, cfg: VisionConfig) -> bool:
+    t = _squash(test)
+    return any(_squash(k) in t for k in cfg.known_tests)
 
 
 def _norm_unit(u: str | None) -> str | None:
@@ -24,8 +34,10 @@ def _norm_unit(u: str | None) -> str | None:
 
 
 def extract_lab_result(ocr: OCRResult, cfg: VisionConfig, today: date | None = None) -> ExtractionResult:
-    rows = group_rows(ocr.lines)
+    skew: dict = {}
+    rows = group_rows(ocr.lines, info=skew)
     res = ExtractionResult("lab_result", backend=ocr.backend, ocr_latency_ms=ocr.latency_ms)
+    res.meta["skew_deg"] = skew["skew_deg"]
     header_sample = next(((m.group(1), r) for r in rows if (m := _SAMPLE.search(r.text))
                           and re.search(r"sample|id|code", r.text, re.I)), None)
     header_date = next(((m.group(0), r) for r in rows if (m := re.search(_DATE_ANY, r.text))
@@ -35,6 +47,7 @@ def extract_lab_result(ocr: OCRResult, cfg: VisionConfig, today: date | None = N
     res.fields["date"] = missing("date")
     if header_date:
         res.fields["date"] = _date_field(header_date[0], header_date[1], cfg, today)
+    parsed_rows: set[int] = set()
     for row in rows:
         text = row.text.strip()
         if _SKIP.match(text) and not _ROW_NUM.match(text):
@@ -56,6 +69,9 @@ def extract_lab_result(ocr: OCRResult, cfg: VisionConfig, today: date | None = N
         out["sample_id"] = (text_field("sample_id", sid, row.confidence, cfg, cfg.sample_id_pattern, row.bbox)
                             if sid else _inherit(res.fields["sample_id"], "sample_id"))
         out["test"] = text_field("test", test, row.confidence, cfg, bbox=row.bbox)
+        if not _known_test(test, cfg):
+            out["test"].issues.append("unrecognised_test_name")
+            recheck(out["test"], cfg)
         if re.match(r"[<>]?\s*[0-9]", val):
             neg = val[:1] if val[:1] in "<>" else ""
             out["result"] = numeric_field("result", val.lstrip("<> "), row.confidence, cfg, "lab_result_value", row.bbox)
@@ -71,9 +87,18 @@ def extract_lab_result(ocr: OCRResult, cfg: VisionConfig, today: date | None = N
             recheck(out["unit"], cfg)
         rest = (m.group("rest") or "").strip(" |:-")
         out["method"] = text_field("method", rest, row.confidence, cfg, bbox=row.bbox) if rest else missing("method")
+        if rest:  # free text (l/I/1 and O/0 are routinely swapped by OCR): a transcription, never verified
+            out["method"].issues.append("free_text_unverified")
+            recheck(out["method"], cfg)
         out["date"] = (_date_field(row_date.group(0), row, cfg, today) if row_date
                        else _inherit(res.fields["date"], "date"))
         res.rows.append(out)
+        parsed_rows.add(id(row))
+    stray = [r.text for r in rows if id(r) not in parsed_rows and any(ch.isdigit() for ch in r.text)
+             and not _SAMPLE.search(r.text) and not re.search(_DATE_ANY, r.text)]
+    if stray:
+        res.warnings.append(f"{len(stray)} line(s) containing numbers were not read as test rows: "
+                            + "; ".join(repr(x[:50]) for x in stray[:3]))
     if not res.rows:
         res.warnings.append("no test rows recognised")
     return res

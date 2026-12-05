@@ -110,8 +110,8 @@ def score_doc(sample, res, tally: Tally) -> None:
         tally.add(t["sample_id"], res.fields.get("sample_id"))
         tally.add(t["date"], res.fields.get("date"))
         got = res.rows
-        sm = difflib.SequenceMatcher(a=[r["test"].lower() for r in t["rows"]],
-                                     b=[(g["test"].value or "").lower() for g in got], autojunk=False)
+        sm = difflib.SequenceMatcher(a=[_squash(r["test"]) for r in t["rows"]],
+                                     b=[_squash(g["test"].value or "") for g in got], autojunk=False)
         pair = {blk.a + k: blk.b + k for blk in sm.get_matching_blocks() for k in range(blk.size)}
         for i, tr in enumerate(t["rows"]):
             g = got[pair[i]] if i in pair else None
@@ -123,10 +123,24 @@ def score_doc(sample, res, tally: Tally) -> None:
 
 
 # ---------------------------------------------------------------- runners
+class _Tap:
+    """Wraps a backend and keeps its last OCRResult so CER needs no second (slow) read."""
+
+    def __init__(self, backend):
+        self._b, self.last = backend, None
+        self.name = backend.name
+
+    def read(self, image):
+        self.last = self._b.read(image)
+        return self.last
+
+
 def eval_docs(backend, kinds, conditions, n, seed, config=None) -> dict:
     from .extract import extract_document
 
     out: dict = {}
+    real = backend
+    backend = _Tap(real) if real is not None else None
     for kind in kinds:
         for cond in conditions:
             tally = Tally()
@@ -136,9 +150,8 @@ def eval_docs(backend, kinds, conditions, n, seed, config=None) -> dict:
                 wall = (time.perf_counter() - t0) * 1000
                 tally.latency.append(res.ocr_latency_ms or wall)
                 score_doc(s, res, tally)
-                if backend is not None and kind != "label":
-                    ocr = backend.read(s.image)
-                    d, r = cer(ocr.lines, s.meta["text_lines"])
+                if backend is not None and kind != "label" and backend.last is not None:
+                    d, r = cer(backend.last.lines, s.meta["text_lines"])
                     tally.cer_num += d
                     tally.cer_den += r
             out[f"{kind}/{cond}"] = tally.row()

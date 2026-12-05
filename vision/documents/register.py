@@ -38,8 +38,10 @@ def _header_columns(rows: list[Row]) -> tuple[int, dict[str, float]] | None:
 
 
 def extract_register(ocr: OCRResult, cfg: VisionConfig, today: date | None = None) -> ExtractionResult:
-    rows = group_rows(ocr.lines)
+    skew: dict = {}
+    rows = group_rows(ocr.lines, info=skew)
     res = ExtractionResult("register", backend=ocr.backend, ocr_latency_ms=ocr.latency_ms)
+    res.meta["skew_deg"] = skew["skew_deg"]
     res.fields["date"] = _date(rows, cfg, today)
     res.fields["shift"] = _shift(rows, cfg)
     head = _header_columns(rows)

@@ -2,8 +2,9 @@ from __future__ import annotations
 
 from .base import OCRBackend
 from .fake import FakeBackend
+from .fallback import FallbackBackend
 
-__all__ = ["OCRBackend", "FakeBackend", "get_backend", "BACKENDS"]
+__all__ = ["OCRBackend", "FakeBackend", "FallbackBackend", "get_backend", "BACKENDS"]
 
 BACKENDS = ("rapidocr", "mirage", "fake")
 

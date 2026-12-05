@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from vision.backends import BACKENDS, FakeBackend, get_backend
+from vision.backends import BACKENDS, FakeBackend, FallbackBackend, get_backend
 from vision.backends.mirage import MirageBackend
 from vision.backends.rapidocr import RapidOCRBackend
 from vision.imageio import load_image
@@ -76,6 +76,23 @@ def test_rapidocr_backend_converts_quads_to_boxes_with_an_injected_engine():
     out = RapidOCRBackend(engine=Eng()).read(Image.new("RGB", (80, 40)))
     assert [ln.text for ln in out.lines] == ["TOP", "FAT 4.2"]
     assert out.lines[1].bbox == (9, 20, 60, 30) and out.lines[1].confidence == pytest.approx(0.91)
+
+
+def test_fallback_backend_degrades_on_error_or_empty_result():
+    class Broken:
+        name = "mirage"
+
+        def read(self, image):
+            raise RuntimeError("engine failed to load")
+
+    good = FakeBackend(["FAT 4.2"])
+    out = FallbackBackend(Broken(), good).read(b"x")
+    assert [ln.text for ln in out.lines] == ["FAT 4.2"] and "engine failed" in out.meta["fallback_reason"]
+    assert out.meta["fallback_from"] == "mirage"
+    empty = FakeBackend([])
+    assert FallbackBackend(empty, good).read(b"x").meta["fallback_from"] == "fake"
+    first = FakeBackend(["A"])
+    assert "fallback_from" not in FallbackBackend(first, good).read(b"x").meta and good.calls == 2
 
 
 def test_get_backend_registry():

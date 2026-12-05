@@ -34,3 +34,30 @@ def test_delta_e_broadcasts_and_is_zero_for_identical_colours():
     lab = np.array([[50, 10, 10], [60, -5, 20]], float)
     assert delta_e2000(lab, lab) == pytest.approx([0, 0])
     assert delta_e2000(lab, np.array([50, 10, 10])).shape == (2,)
+
+
+def test_calibration_recovers_references_and_reports_unclear_cost(tmp_path, capsys):
+    import csv
+    import json
+
+    from vision.strips.calibrate import fit_test, main
+
+    rng = np.random.default_rng(0)
+    neg_c, pos_c = np.array([85.0, -8, 12]), np.array([62.0, -30, -28])
+    rows = [{"truth": "negative", "L": a, "a": b, "b": c} for a, b, c in neg_c + rng.normal(0, 2.0, (40, 3))]
+    rows += [{"truth": "positive", "L": a, "a": b, "b": c} for a, b, c in pos_c + rng.normal(0, 2.0, (40, 3))]
+    fit = fit_test(rows)
+    assert fit["negative"] == pytest.approx(list(neg_c), abs=1.5) and fit["positive"] == pytest.approx(list(pos_c), abs=1.5)
+    assert fit["_fit"]["calibration_wrong_calls"] == 0 and fit["_fit"]["separation_dE2000"] > 20
+    with pytest.raises(ValueError):
+        fit_test([r for r in rows if r["truth"] == "negative"])
+    p = tmp_path / "m.csv"
+    with open(p, "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["test", "truth", "L", "a", "b"])
+        for r in rows[:5] + rows[40:45]:
+            w.writerow(["urea", r["truth"], r["L"], r["a"], r["b"]])
+        w.writerow(["urea", "invalid", 0, 0, 0])  # not a lab call: ignored
+    assert main([str(p)]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["tests"]["urea"]["_fit"]["n_negative"] == 5 and any("only 5" in x for x in out["warnings"])

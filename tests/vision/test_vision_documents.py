@@ -172,7 +172,10 @@ def test_lab_result_rows_inherit_header_sample_and_date():
                        "method": "Colorimetric (DMAB)", "date": "2026-11-08"}
     assert rows[2]["result"] == "negative" and rows[2]["unit"] is None
     assert rows[3]["unit"] == "%" and rows[3]["result"] == 11.1
-    assert len(rows) == 4 and all(f.status == "ok" for row in r.rows for f in row.values() if f.value is not None)
+    assert len(rows) == 4
+    for row in r.rows:  # everything verifiable is ok; free-text method is a transcription and always needs a look
+        assert all(f.status == "ok" for k, f in row.items() if k != "method" and f.value is not None)
+        assert row["method"].status == "review" and "free_text_unverified" in row["method"].issues
 
 
 def test_lab_result_less_than_qualifier_and_missing_unit_flagged():
@@ -228,3 +231,51 @@ def test_extract_document_validates_inputs():
         extract_document(b"x", "receipt", None)
     r = extract_document(b"x", "receipt", FakeBackend([]))
     assert r.warnings and r.summary()["ok"] == 0 and r.summary()["needs_review"]
+
+
+def test_lab_rows_survive_ocr_dropping_the_spaces_between_cells():
+    r = run("lab_result", ["SampleID:S-0444", "Reporteddate:11/11/2026", "Urea36.9mg/100mLColorimetric(DMAB)",
+                           "Anionicdetergent4.7mg/LMethyleneblue", "StarchPositive Iodine test"])
+    assert r.fields["sample_id"].value == "S-0444" and r.fields["date"].value == "2026-11-11"
+    assert [(x["test"].value, x["result"].value, x["unit"].value) for x in r.rows] == [
+        ("Urea", 36.9, "mg/100mL"), ("Anionicdetergent", 4.7, "mg/L"), ("Starch", "positive", None)]
+
+
+def test_lab_unknown_test_name_and_unparsed_numeric_lines_are_surfaced():
+    r = run("lab_result", ["Sample ID: S-0001", "Zorblax 5 mg/L foo", "Urea 5 mg/L bar", "12 34 56 garbled 7"])
+    assert r.rows[0]["test"].status == "review" and "unrecognised_test_name" in r.rows[0]["test"].issues
+    assert r.rows[1]["test"].status == "ok"
+    assert any("not read as test rows" in w for w in r.warnings)
+
+
+@pytest.mark.parametrize("raw", ["3.", "789.", "4,"])
+def test_number_ending_in_a_decimal_point_is_flagged_as_truncated(raw):
+    from vision.fields import numeric_field
+
+    f = numeric_field("fat_pct", raw, 0.99, VisionConfig(), "fat_pct")
+    assert f.status == "review" and any(i.startswith("truncated_number") for i in f.issues)
+
+
+def test_tilted_register_page_is_deskewed_before_rows_and_columns_are_read():
+    import math
+
+    th = math.radians(7)
+    cols = [60, 190, 400, 560, 700]
+    rows = [("1", "284", "8.2", "5.3", "9.1"), ("2", "085", "28.4", "7.2", "8.9"), ("3", "125", "15.2", "6.4", "9.2"),
+            ("4", "067", "12.1", "4.0", "8.3"), ("5", "001", "28.5", "3.8", "8.7")]
+
+    def tilt(x, y):  # the page photographed 7 degrees off: y drifts with x
+        return x * math.cos(th) + y * math.sin(th), -x * math.sin(th) + y * math.cos(th)
+
+    lines = []
+    for x, h in zip(cols, ["SR", "FARMER ID", "QTY (L)", "FAT", "SNF"]):
+        cx, cy = tilt(x + 20, 135)
+        lines.append(OCRLine(h, (cx - 20, cy - 15, cx + 20, cy + 15), 0.9))
+    for i, r in enumerate(rows):
+        for x, v in zip(cols, r):
+            cx, cy = tilt(x + 20, 200 + 58 * i)
+            lines.append(OCRLine(v, (cx - 20, cy - 15, cx + 20, cy + 15), 0.9))
+    res = extract_document(b"x", "register", FakeBackend(lines=lines), today=TODAY)
+    assert abs(res.meta["skew_deg"]) >= 5
+    assert res.proposed()["rows"] == [{"farmer_id": a, "quantity_l": float(b), "fat_pct": float(c), "snf_pct": float(d)}
+                                      for _, a, b, c, d in rows]

@@ -74,6 +74,7 @@ farmer-screening-run = "farmer_screening.cli:main"
 vision-eval = "vision.eval:main"
 vision-extract = "vision.cli:main"
 vision-synth = "vision.synth.cli:main"
+vision-calibrate = "vision.strips.calibrate:main"
 
 [project.urls]
 Documentation = "https://github.com/lamenting-hawthorn/milk-quality-screening#readme"
