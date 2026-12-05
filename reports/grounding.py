@@ -22,7 +22,9 @@ from reports import lang as L
 from reports.facts import FactTable
 
 PLACEHOLDER_RE = re.compile(r"\{\{\s*(fact|slot)\s*:\s*([A-Za-z0-9_.\-]+)\s*\}\}")
-URL_RE = re.compile(r"(https?://|www\.|<\s*/?\s*[a-zA-Z][^>]*>|\]\(|javascript:)", re.IGNORECASE)
+URL_RE = re.compile(r"(https?://|www\.|<\s*/?\s*[a-zA-Z][^>]*>|\]\(|javascript:|data:|mailto:|[^\s@]+@[^\s@]+\.[a-z]{2,})", re.IGNORECASE)
+# a placeholder glued to a path/query/host character would let substituted text complete a link ("evil.com/{{fact:x}}")
+PLACEHOLDER_IN_URL_RE = re.compile(r"[/\\@?=&#%]\s?\{\{|\}\}\s?[/\\@?=&#]|[A-Za-z0-9]\.\{\{|\}\}\.[A-Za-z]|[A-Za-z0-9]\{\{|\}\}[A-Za-z0-9]")
 WORD_SPLIT_RE = re.compile(r"[\s,.;:!?()\[\]\"'“”‘’।|/\-–—*_#>]+")
 
 ALLOWED_SLOTS = ("contact", "farmer_name")
@@ -38,6 +40,9 @@ class GroundingConfig:
     number_words: dict[str, tuple[str, ...]] = field(default_factory=lambda: dict(L.NUMBER_WORDS))
     block_all_languages_for_farmer: bool = True  # also check the other two languages' lists in farmer text
     max_retries: int = 1
+    # Farmer notices written by a model are only checked negatively (blocklist, digits, number words, caveat). Set True
+    # to make farmer-facing reports use the reviewed template sentences only (the positive "approved wording" control).
+    farmer_template_only: bool = False
 
     def blocklist(self, lang: str, farmer_facing: bool) -> list[str]:
         langs = list(L.LANGUAGES) if (farmer_facing and self.block_all_languages_for_farmer) else [lang, "en"]
@@ -115,6 +120,9 @@ def validate_text(
                 err.append(f"[{label}] fact ID '{name}' exists but was not offered for this report")
             elif name not in res.fact_ids:
                 res.fact_ids.append(name)
+    if PLACEHOLDER_IN_URL_RE.search(text):
+        err.append(f"[{label}] a placeholder is attached to a path, host or word; keep placeholders separate from other text")
+    text = L.strip_invisible(text)  # zero-width / bidi characters cannot hide digits, words or links
     stripped = PLACEHOLDER_RE.sub(" ", text)
     if "{{" in stripped or "}}" in stripped or re.search(r"\{[^{}]*\}", stripped):
         err.append(f"[{label}] malformed placeholder: use exactly {{{{fact:ID}}}} with an ID from the list")
@@ -124,11 +132,11 @@ def validate_text(
         err.append(f"[{label}] contains digits you typed yourself ({', '.join(dict.fromkeys(found))[:120]}); "
                    "every number, date, count and ID must be a {{fact:ID}} placeholder")
     tokens = {L.norm(t) for t in WORD_SPLIT_RE.split(stripped) if t}
-    words = {L.norm(w) for lg in (lang, "en") for w in cfg.number_words.get(lg, ())}
-    spelled = sorted(tokens & words)
+    words = {L.norm(w) for lg in dict.fromkeys((lang, "en", *L.LANGUAGES)) for w in cfg.number_words.get(lg, ())}
+    spelled = sorted(t for t in tokens if L.is_number_word(t, words))
     if spelled:
         err.append(f"[{label}] spells out numbers ({', '.join(spelled)}); use a {{{{fact:ID}}}} placeholder instead")
-    if URL_RE.search(stripped):
+    if URL_RE.search(stripped) or L.BARE_DOMAIN_RE.search(L.norm(stripped)):
         err.append(f"[{label}] contains a URL, link or HTML; plain prose only")
     bad = _term_hits(stripped, cfg.blocklist(lang, farmer_facing))
     if bad:

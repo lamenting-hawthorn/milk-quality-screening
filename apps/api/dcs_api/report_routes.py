@@ -69,7 +69,9 @@ def _alert_rows(db: Session, p: Principal, alerts: list[Alert]) -> list[dict]:
     soc = {s.id: s.code for s in db.scalars(select(Society).where(Society.union_id == p.union_id))}
     far = {f.id: f.code for f in db.scalars(select(Farmer).where(Farmer.union_id == p.union_id))}
     return [{"id": a.id, "society_code": soc.get(a.society_id), "farmer_code": far.get(a.farmer_id), "day": a.day,
-             "shift": a.shift, "kind": a.kind, "severity": a.severity, "score": a.score, "message": a.message,
+             "shift": a.shift, "kind": a.kind, "severity": a.severity, "score": a.score,
+             # `message` (and any stored free text) is deliberately NOT passed on: reports use controlled codes only
+             "reason_codes": (a.details or {}).get("reason_codes"),
              "status": a.status, "resolution": a.resolution, "sample_id": a.sample_id} for a in alerts]
 
 

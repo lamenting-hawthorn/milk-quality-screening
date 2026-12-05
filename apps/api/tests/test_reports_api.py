@@ -151,3 +151,59 @@ def test_model_providers_must_be_enabled_by_the_deployment(world, monkeypatch):
     assert r.json()["provenance"]["mode"] == "template_fallback" and bad.calls == 2
     assert "fraud" not in r.json()["markdown"] and not re.search(r"\b12 times\b", r.json()["markdown"])
     assert audit_rows(world)[0]["detail"]["mode"] == "template_fallback"
+
+
+HOSTILE_RES = "Ramesh 9876543210 caught cheating, 99 litres water added"
+HOSTILE_MSG = "Farmer Sunil is a thief"
+HOSTILE = ["Ramesh", "9876543210", "cheating", "99 litres", "water added", "Sunil", "thief"]
+
+
+def poison_alert(world, aid):
+    """Simulate legacy/direct-DB free text that never passed the API enum."""
+    from dcs_api.models import Alert
+    from sqlalchemy.orm import Session
+
+    with Session(world.app.state.engine) as db:
+        a = db.get(Alert, aid)
+        a.message, a.resolution, a.status = HOSTILE_MSG, HOSTILE_RES, "resolved"
+        a.details = {**(a.details or {}), "reason_codes": [HOSTILE_MSG, "LOW_FAT_AND_SNF"]}
+        db.commit()
+
+
+def test_free_text_in_alert_message_and_resolution_never_reaches_case_report(world, monkeypatch):
+    aid = make_alert(world)
+    poison_alert(world, aid)
+    r = world.client.post("/v1/reports/case", headers=world.h("qa1"), json={"alert_id": aid})
+    assert r.status_code == 200, r.text
+    blob = r.json()["markdown"] + str(r.json()["facts_used"])
+    assert not [h for h in HOSTILE if h in blob]
+    assert "Other (free-text note kept in the audit record only)" in r.json()["markdown"]
+
+    # model mode: the prompt must not contain it either, and the model may cite the controlled facts
+    world.app.state.settings.report_providers = ("template", "anthropic")
+    import reports.providers as prov
+
+    pre = f"alert_{aid.replace('-', '')[:8]}"
+    good = ("### summary\nThe alert for {{fact:%s_date}} has resolution {{fact:%s_resolution}}; this is a screening "
+            "signal, not proof.\n### follow_up\nA re-test is next." % (pre, pre))
+    seen = []
+
+    class Spy(FakeModel):
+        def complete(self, system, user):
+            seen.append(user)
+            return super().complete(system, user)
+
+    monkeypatch.setattr(prov, "make_provider", lambda name, **kw: Spy(good))
+    r = world.client.post("/v1/reports/case", headers=world.h("qa1"), json={"alert_id": aid, "provider": "anthropic"})
+    assert r.status_code == 200 and r.json()["provenance"]["mode"] == "model", r.text
+    assert seen and not [h for h in HOSTILE if h in seen[0]]
+    assert not [h for h in HOSTILE if h in r.json()["markdown"]]
+
+
+def test_resolve_action_accepts_only_the_controlled_vocabulary(world):
+    aid = make_alert(world)
+    def act(res):
+        return world.client.post(f"/v1/alerts/{aid}/actions", headers=world.h("sec1"),
+                                 json={"action_id": str(uuid.uuid4()), "action": "resolve", "resolution": res})
+    assert act(HOSTILE_RES).status_code == 422
+    assert act("other").status_code == 200

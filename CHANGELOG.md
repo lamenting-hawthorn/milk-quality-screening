@@ -3,7 +3,7 @@
 ## 0.4.0 - AI layers: grounded reports, decision layer, phone-photo vision
 
 Three optional layers around the unchanged statistical engines (methodology id `screening-v3-composite` is unchanged). Data flows: vision proposes data for a person to confirm, the
-engines detect, the decision layer prioritises/routes, and reports explain with every number taken from code. Results for the
+engines detect, the decision layer prioritises/routes, and reports explain with every digit taken from code (fact table or caller slot). Results for the
 AI components are synthetic-only or fake-provider only; see "AI components and their validation status" in the README and
 `docs/architecture.md`. `pyproject.toml` moves from 0.3.0 (it had not been bumped for 0.3.1) to 0.4.0.
 
@@ -20,6 +20,14 @@ AI components are synthetic-only or fake-provider only; see "AI components and t
   monthly|case|farmer|manager --lang en|hi|gu --provider ...` (the old positional form still works).
 - API: `POST /v1/reports/case` and `/v1/reports/monthly` (union_qa, tenant-scoped, audited; non-template providers must be
   enabled with `DCS_REPORT_PROVIDERS`).
+- Free text never reaches a report or an LLM prompt: engine/DB reasons are replaced by controlled reason codes rendered from fixed
+  per-language wording, resolutions/dispositions map to a controlled vocabulary (unknown becomes `other`), and remaining text/id facts
+  are screened (accusations, e-mail, URLs, phone numbers, honorific names, long sentences) and replaced by `[withheld]`. The
+  API `resolution` enum gains `farmer_unreachable` and `other`; the free-text `note` stays in the database for audit only. The
+  validator also normalises NFKC and strips zero-width characters, expands English/Hindi/Gujarati number words, catches bare
+  domains and placeholders inside URLs, and has a longer accusation list. Hindi and Gujarati wording is machine-generated.
+  Honest limits: personal-name detection is heuristic, and farmer notices from a model have no positive approved-wording check
+  (`GroundingConfig(farmer_template_only=True)` provides one).
 - Hindi and Gujarati text is machine-generated and needs native-speaker review; reports in those languages say so.
 
 ### decision layer (experiment M7)

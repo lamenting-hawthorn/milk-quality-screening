@@ -7,6 +7,7 @@ languages carry a visible banner (``reports.lang.REVIEW_NOTES``) until reviewed.
 
 from __future__ import annotations
 
+from reports import lang as L
 from reports.facts import FactTable
 from reports.plan import Plan, SectionPlan
 
@@ -44,7 +45,7 @@ def _monthly_executive(v: FactTable) -> str:
                      f"{_p('pattern_common_mode_shift_count')} common-mode shift(s)) are described below.")
     if int(v.value("drift_flagged_count", 0)) > 0:
         parts.append(f"Analyser series with a possible calibration drift that should be checked: {_p('drift_flagged_count')}.")
-    parts.append("These are screening signals, not proof: each one asks for a re-test or controlled resample before any "
+    parts.append("These are screening signals, not proof: each of them asks for a re-test or controlled resample before any "
                  "conclusion is drawn.")
     return _join(parts)
 
@@ -52,7 +53,7 @@ def _monthly_executive(v: FactTable) -> str:
 def _monthly_patterns(v: FactTable) -> str:
     return (f"{_p('pattern_route_cluster_count')} route cluster(s), {_p('pattern_common_mode_shift_count')} common-mode "
             f"shift(s) and {_p('pattern_facility_cluster_count')} facility cluster(s) were reported. A route cluster means "
-            "several societies on one vehicle moved in the same direction on the same shift; a common-mode shift means the "
+            "several societies on the same vehicle moved in the same direction on the same shift; a common-mode shift means the "
             "typical society at a facility moved together. Both can reflect transport, sampling, instrument or feed "
             "conditions as well as other causes. They are shared patterns listed for follow-up, not proof of any cause.")
 
@@ -93,7 +94,7 @@ def _monthly_open(v: FactTable) -> str:
 
 
 # ------------------------------------------------------------------------------------------------ case (en)
-def _case_summary(v: FactTable, p: str) -> str:
+def _case_summary(v: FactTable, p: str, lang: str = "en") -> str:
     g = lambda k: f"{p}_{k}" in v  # noqa: E731
     if v.alerts:  # alert subject
         parts = [f"Farmer {_p(p + '_farmer_id')}"]
@@ -106,8 +107,10 @@ def _case_summary(v: FactTable, p: str) -> str:
         parts[0] += "."
         if g("severity"):
             parts.append(f"Severity: {_p(p + '_severity')}; status: {_p(p + '_status')}.")
-        if g("reason"):
-            parts.append(f"Reason recorded by the screening engine: {_p(p + '_reason')}")
+        if g("resolution"):
+            parts.append(f"Recorded resolution category: {_p(p + '_resolution')}.")
+        if g("reason_codes"):  # fixed per-language wording per code; engine/DB free text is never rendered
+            parts.append(L.reason_sentence(v.value(p + "_reason_codes"), lang))
         parts.append("This is a screening signal, not proof of any cause: a re-test or laboratory check is needed before "
                      "any conclusion.")
         return _join(parts)
@@ -175,7 +178,7 @@ def _farmer(v: FactTable, p: str, lang: str) -> str:
     elif lang == "hi":
         t = (f"प्रिय {{{{slot:farmer_name}}}}, {_p(p + '_date')} को आपके द्वारा दिए गए दूध की नियमित जाँच में रीडिंग आपके "
              f"सामान्य पैटर्न से अलग मिली (किसान आईडी {_p(p + '_farmer_id')}{', समिति ' + _p(p + '_society_id') if sid else ''})। "
-             "यह केवल एक स्क्रीनिंग संकेत है, प्रमाण नहीं, और यह आपके बारे में कोई निर्णय नहीं है। सुनिश्चित करने के लिए हम अगले "
+             "यह केवल स्क्रीनिंग संकेत है, प्रमाण नहीं, और यह आपके बारे में कोई निर्णय नहीं है। सुनिश्चित करने के लिए हम अगले "
              "संग्रहण पर आपके दूध का दोबारा परीक्षण (री-टेस्ट) करने का अनुरोध करते हैं"
              + (", जिसमें नमूने की प्रयोगशाला जाँच भी शामिल हो सकती है" if lab else "")
              + "। री-टेस्ट के परिणाम से ही आगे का निर्णय होगा। चारा, मौसम या मशीन जैसे सामान्य कारणों से भी दूध की रीडिंग बदल सकती है। "
@@ -183,7 +186,7 @@ def _farmer(v: FactTable, p: str, lang: str) -> str:
     else:
         t = (f"પ્રિય {{{{slot:farmer_name}}}}, {_p(p + '_date')} ના રોજ તમે આપેલા દૂધની નિયમિત તપાસમાં રીડિંગ તમારા સામાન્ય "
              f"પેટર્નથી અલગ જોવા મળ્યું (ખેડૂત આઈડી {_p(p + '_farmer_id')}{', મંડળી ' + _p(p + '_society_id') if sid else ''}). "
-             "આ માત્ર એક સ્ક્રીનિંગ સંકેત છે, પુરાવો નથી, અને તમારા વિશે કોઈ નિર્ણય નથી. ખાતરી કરવા માટે અમે આગામી સંગ્રહ વખતે તમારા "
+             "આ માત્ર સ્ક્રીનિંગ સંકેત છે, પુરાવો નથી, અને તમારા વિશે કોઈ નિર્ણય નથી. ખાતરી કરવા માટે અમે આગામી સંગ્રહ વખતે તમારા "
              "દૂધનું ફરીથી પરીક્ષણ (રી-ટેસ્ટ) કરવા વિનંતી કરીએ છીએ"
              + (", જેમાં નમૂનાની પ્રયોગશાળા તપાસ પણ સામેલ હોઈ શકે છે" if lab else "")
              + ". રી-ટેસ્ટના પરિણામથી જ આગળનો નિર્ણય લેવાશે. ખોરાક, હવામાન કે મશીન જેવા સામાન્ય કારણોસર પણ દૂધની રીડિંગ બદલાઈ શકે છે. "
@@ -234,7 +237,7 @@ def _section_text(plan: Plan, sec: SectionPlan, v: FactTable) -> str:
                 "actions_taken": _monthly_actions, "open_items": _monthly_open}[sec.key](v)
     if plan.report_type == "case":
         p = plan.subject
-        return _case_summary(v, p) if sec.key == "summary" else _case_follow_up(v, p)
+        return _case_summary(v, p, plan.lang) if sec.key == "summary" else _case_follow_up(v, p)
     if plan.report_type == "farmer":
         return _farmer(v, plan.subject, plan.lang)
     return _manager(v, plan.lang)

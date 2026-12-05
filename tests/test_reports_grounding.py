@@ -92,8 +92,8 @@ def test_english_accusation_inside_hindi_farmer_text_also_rejected():
 @pytest.mark.parametrize("lang,text", [
     ("en", "A screening signal was seen."),                  # no 'not proof'
     ("en", "This proves nothing."),
-    ("hi", "यह एक जाँच है।"),
-    ("gu", "આ એક તપાસ છે."),
+    ("hi", "यह जाँच है।"),
+    ("gu", "આ તપાસ છે."),
 ])
 def test_missing_caveat_rejected(lang, text):
     res = check(text, lang=lang)

@@ -53,7 +53,7 @@ class ActionIn(BaseModel):
     note: str | None = Field(default=None, max_length=1000)
     sample_id: str | None = Field(default=None, max_length=64)
     resolution: Literal["cleared_on_retest", "confirmed_by_lab", "normal_variation",
-                        "instrument_or_process_issue", "inconclusive"] | None = None
+                        "instrument_or_process_issue", "farmer_unreachable", "inconclusive", "other"] | None = None
 
     @field_validator("action_id")
     @classmethod

@@ -18,6 +18,9 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Mapping, Sequence
 
+from reports import lang as L
+from reports import sanitize
+
 FACT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_.\-]*$")
 PRIORITY_ORDER = {"RESAMPLE": 0, "REVIEW": 1, "MONITOR": 2}
 OPEN_STATUSES = ("OPEN", "UNDER_REVIEW", "RESAMPLE_REQUESTED", "LAB_PENDING")
@@ -58,11 +61,17 @@ class FactTable:
     links: dict[str, list[str]] = field(default_factory=dict)  # case/alert prefix -> lab-result prefixes
     meta: dict[str, Any] = field(default_factory=dict)
 
-    def add(self, fid: str, label: str, value: Any, unit: str, source: str, display: str | None = None) -> Fact:
+    def add(self, fid: str, label: str, value: Any, unit: str, source: str, display: str | None = None,
+            *, sentence: bool = False) -> Fact:
         if not FACT_ID_RE.match(fid):
             raise ValueError(f"invalid fact id {fid!r}")
         if value is None:
             raise ValueError(f"fact {fid} has no value")
+        if isinstance(value, str) and unit in ("text", "id"):
+            why = sanitize.screen_text(value, unit="sentence" if sentence else unit)
+            if why:  # defence in depth: free text never reaches a report or prompt; only the reason is recorded
+                self.meta.setdefault("withheld_facts", {})[fid] = why
+                value, display = sanitize.WITHHELD, sanitize.WITHHELD
         fact = Fact(fid, label, value, unit, source, _display(value, unit) if display is None else display)
         old = self.facts.get(fid)
         if old is not None:
@@ -72,11 +81,12 @@ class FactTable:
         self.facts[fid] = fact
         return fact
 
-    def add_opt(self, fid: str, label: str, value: Any, unit: str, source: str, display: str | None = None):
+    def add_opt(self, fid: str, label: str, value: Any, unit: str, source: str, display: str | None = None, *,
+                sentence: bool = False):
         """Add only when the value is present (None / NaN / empty string are skipped)."""
         if value is None or value == "" or (isinstance(value, float) and value != value):
             return None
-        return self.add(fid, label, value, unit, source, display)
+        return self.add(fid, label, value, unit, source, display, sentence=sentence)
 
     def __contains__(self, fid: object) -> bool:
         return fid in self.facts
@@ -231,8 +241,12 @@ def add_case(table: FactTable, case: Mapping[str, Any], record: Mapping[str, Any
     add(f"{p}_status", "Review status", _text(case.get("status")), "text", src)
     add(f"{p}_scope", "Case scope (SOCIETY, FACILITY, ROUTE)", _text(case.get("case_scope")), "text", src)
     add(f"{p}_vehicle", "Vehicle / route", _text(case.get("vehicle")), "id", src)
-    add(f"{p}_next_step", "Recommended next step (code-written)", _text(case.get("recommended_next_step")), "text", src)
-    add(f"{p}_disposition", "Recorded disposition", _text(case.get("disposition")), "text", src)
+    add(f"{p}_next_step", "Recommended next step (code-written)", _text(case.get("recommended_next_step")), "text", src,
+        sentence=True)  # code-written sentence from the pipeline: still screened for accusations/PII, not for length
+    if _text(case.get("disposition")):  # free text typed by staff: only its controlled category is reported
+        cat = sanitize.controlled_resolution(case.get("disposition"))
+        table.add(f"{p}_disposition", "Recorded disposition (controlled category)", cat, "text", src,
+                  sanitize.RESOLUTION_CODES[cat])
     add(f"{p}_confirmation_reference", "Confirmation / chain-of-custody reference",
         _text(case.get("confirmation_reference")), "id", src)
     sa = _num(case.get("societies_affected"))
@@ -362,13 +376,40 @@ def add_drift(table: FactTable, drift: Sequence[Mapping[str, Any]], src: str = "
 
 
 # ----------------------------------------------------------------------------------------------- alerts
+_KIND_RE = re.compile(r"^[a-z][a-z_]{1,39}$")
+
+
+def _engine_action(value: Any) -> str | None:
+    key = (_text(value) or "").lower().replace("_", " ").replace("-", "")
+    return {"retest": "re-test", "send lab sample": "send lab sample"}.get(key, "other" if key else None)
+
+
+def _kind(value: Any) -> str | None:
+    """Alert kinds are code identifiers (``farmer_screening``); anything else is reported as ``other``."""
+    text = _text(value)
+    return None if text is None else (text if _KIND_RE.match(text) else "other")
+
+
+def _codes(value: Any) -> list[str]:
+    """Known reason codes only (``;``/``,``-separated string or list). Unknown codes are dropped, never echoed."""
+    if value is None:
+        return []
+    parts = value if isinstance(value, (list, tuple)) else re.split(r"[;,]", str(value))
+    out = []
+    for c in parts:
+        c = str(c).strip().upper()
+        if c in L.REASON_CODES and c not in out:
+            out.append(c)
+    return out
+
+
 def _norm_engine_alert(a: Mapping[str, Any]) -> dict[str, Any]:
     d = parse_date(a.get("date"))
     key = f"alert_{slug(a.get('society_id'))}_{slug(a.get('farmer_id'))}_{d.strftime('%Y%m%d') if d else 'nodate'}"
     return {"key": key, "src": f"farmer_alert:{a.get('society_id')}/{a.get('farmer_id')}/{d.isoformat() if d else '-'}",
             "society": _text(a.get("society_id")), "farmer": _text(a.get("farmer_id")), "date": d,
-            "action": _text(a.get("action")), "score": _num(a.get("score")), "rank": _num(a.get("rank")),
-            "reason": _text(a.get("reason")), "caveat": _text(a.get("caveat")),
+            "action": _engine_action(a.get("action")),
+            "score": _num(a.get("score")), "rank": _num(a.get("rank")), "reason_codes": _codes(a.get("reason_codes")),
             "usual": {k: _num(a.get(f"{k}_vs_usual")) for k in ("fat", "snf", "clr", "volume")},
             "cold_start": a.get("cold_start"), "society_shift": a.get("society_shift_day"),
             "order": (0, _num(a.get("rank")) or 0.0)}
@@ -379,9 +420,12 @@ def _norm_api_alert(a: Mapping[str, Any]) -> dict[str, Any]:
     aid = str(a.get("id"))
     return {"key": alert_prefix(aid), "src": f"alert:{aid}", "society": _text(a.get("society_code")),
             "farmer": _text(a.get("farmer_code")), "date": d, "shift": _text(a.get("shift")),
-            "action": _text(a.get("kind")), "score": _num(a.get("score")), "reason": _text(a.get("message")),
-            "severity": _text(a.get("severity")), "status": _text(a.get("status")),
-            "resolution": _text(a.get("resolution")), "sample_id": _text(a.get("sample_id")),
+            "action": _kind(a.get("kind")),
+            "score": _num(a.get("score")), "reason_codes": _codes(a.get("reason_codes")),
+            "severity": sanitize.controlled_choice(a.get("severity"), API_SEVERITIES) if a.get("severity") else None,
+            "status": sanitize.controlled_choice(a.get("status"), API_STATUSES) if a.get("status") else None,
+            "resolution": sanitize.controlled_resolution(a.get("resolution")) if a.get("resolution") else None,
+            "sample_id": _text(a.get("sample_id")),
             "ref": aid, "order": (API_SEVERITIES.index(a["severity"]) if a.get("severity") in API_SEVERITIES else 9,
                                   -(_num(a.get("score")) or 0.0))}
 
@@ -403,14 +447,17 @@ def add_alerts(table: FactTable, alerts: Sequence[Mapping[str, Any]], flavor: st
                       else "Alert kind", a["action"], "text", s)
         if a["score"] is not None:
             table.add(f"{p}_score", "Screening score", a["score"], "score", s)
-        table.add_opt(f"{p}_reason", "Plain-language reason (code-written)", a["reason"], "text", s)
-        table.add_opt(f"{p}_caveat", "Measurement caveat (code-written)", a.get("caveat"), "text", s)
+        if a.get("reason_codes"):  # controlled codes only; the engine's/DB's free-text reason is never used
+            table.add(f"{p}_reason_codes", "Screening reasons (controlled codes, fixed wording)", tuple(a["reason_codes"]),
+                      "codes", s, "; ".join(L.REASON_TEXT["en"][c] for c in a["reason_codes"]))
         for k, v in (a.get("usual") or {}).items():
             if v is not None:
                 table.add(f"{p}_{k}_vs_usual_pct", f"{k} vs this farmer's usual (%, negative is below)", v * 100, "pct", s,
                           f"{v * 100:+.1f}")
-        for key, label in (("severity", "Alert severity"), ("status", "Alert status"), ("resolution", "Resolution"),
-                           ("sample_id", "Lab sample ID")):
+        if a.get("resolution"):  # controlled vocabulary; free text stays in the database for audit only
+            table.add(f"{p}_resolution", "Resolution (controlled category)", a["resolution"], "text", s,
+                      sanitize.RESOLUTION_CODES[a["resolution"]])
+        for key, label in (("severity", "Alert severity"), ("status", "Alert status"), ("sample_id", "Lab sample ID")):
             table.add_opt(f"{p}_{key}", label, a.get(key), "id" if key == "sample_id" else "text", s)
         if a.get("cold_start") not in (None, ""):
             table.add(f"{p}_cold_start", "Limited history for this farmer", _flag(a["cold_start"]), "flag", s)

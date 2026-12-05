@@ -113,8 +113,9 @@ farmer-screening-run collection.csv          # validate a CSV/Excel export and w
 ## Grounded reports (optional LLM)
 
 `milk-quality-report --bundle bundle.json --type monthly|case|farmer|manager --lang en|hi|gu --provider
-template|anthropic|openai-compatible` writes Markdown/PDF reports where every number is substituted from a
-code-built fact table and the model (optional) only writes prose that a validator checks. See
+template|anthropic|openai-compatible` writes Markdown/PDF reports where every digit is substituted from a
+code-built fact table (or a caller-supplied slot) and the model (optional) only writes prose that a validator checks. Free-text
+fields (alert messages, resolutions, notes) are never rendered or sent to a model; only controlled codes and screened values are. See
 [docs/reports.md](docs/reports.md) (including data residency for hosted vs local models).
 
 ## Decision layer (experimental)

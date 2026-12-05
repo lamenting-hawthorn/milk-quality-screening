@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 from reports import lang as L
-from reports import prompts
+from reports import prompts, sanitize
 from reports.facts import Fact, FactTable
 from reports.grounding import GroundingConfig, render_text, untraced_digits, validate_text
 from reports.plan import Plan, plan_report
@@ -177,6 +177,9 @@ def generate_report(
     provider = provider or TemplateProvider()
     plan = plan_report(report_type, table, lang, subject)
     all_slots = {**DEFAULT_SLOTS[lang], **(slots or {})}
+    if plan.farmer_facing and cfg.farmer_template_only and provider.is_model:
+        # strict mode: no free-form model prose ever reaches a farmer; only the reviewed template sentences do
+        provider = TemplateProvider()
     prov: dict[str, Any] = {
         "provider": provider.name, "model": provider.model, "mode": "template", "attempts": 0, "fallback_reason": None,
         "validation_history": [], "data_leaves_host": bool(provider.data_leaves_host) if provider.is_model else False,
@@ -230,6 +233,10 @@ def generate_report(
                             table, used, slot_vals)
     if leaks:
         raise ReportError(f"untraced digits in rendered report: {leaks}")
+    body = "\n".join([title] + [x.text + " " + " ".join(" ".join(r) for r in x.rows) for x in sections])
+    problems = sanitize.final_document_problems(body, slot_vals.values())
+    if problems:
+        raise ReportError(f"rendered report failed the final content check: {problems}")
     review = L.REVIEW_STATUS[lang]
     prov["review_status"] = review
     disclaimer = (L.FARMER_DISCLAIMERS if plan.farmer_facing else L.DISCLAIMERS)[lang]
