@@ -1,0 +1,117 @@
+import "fake-indexeddb/auto";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.stubGlobal("navigator", { onLine: true });
+
+import { parseAmcuCsv } from "./csv";
+import * as db from "./db";
+import { localeKeys } from "./i18n";
+import { MAX_CHARS, renderReceipt } from "./receipt";
+import { _resetSyncForTests, getStatus, syncNow } from "./sync";
+import type { CollectionRec } from "./types";
+import { backoffMs, uuid } from "./util";
+
+describe("receipt text", () => {
+  it("stays within 160 characters in every language, even with long names", () => {
+    for (const lang of ["en", "hi", "gu"] as const) {
+      for (const name of ["Ram", "Bhikhabhai Chaudhari Ramanbhai Patel Senior Farmer Extra Long Name Here", "ભીખાભાઈ ચૌધરી રમણભાઈ પટેલ ખૂબ લાંબુ નામ અહીં"]) {
+        const t = renderReceipt({ lang, name, day: "2026-11-02", shift: "PM", quantity_l: 123.4, fat_pct: 4.25, snf_pct: 8.55, amount_inr: 12345.6 });
+        expect([...t].length).toBeLessThanOrEqual(MAX_CHARS);
+        expect(t).toContain("123.4");
+      }
+    }
+  });
+  it("renders the same text as the API for a reference case", () => {
+    // Reference produced by apps/api/dcs_api/receipts.py (see test_api.py receipt tests).
+    const t = renderReceipt({ lang: "en", name: "Farmer 001", day: "2026-11-02", shift: "AM", quantity_l: 7.5, fat_pct: 4.3, snf_pct: 8.6, amount_inr: 300 });
+    expect(t).toBe("02/11 Morning: Farmer 001, Milk 7.5 L, Fat 4.3%, SNF 8.6%, Amount Rs 300. Thank you.");
+  });
+});
+
+describe("i18n", () => {
+  it("has identical keys in en, hi and gu", () => {
+    const en = localeKeys("en").sort();
+    expect(localeKeys("hi").sort()).toEqual(en);
+    expect(localeKeys("gu").sort()).toEqual(en);
+  });
+});
+
+describe("AMCU csv import", () => {
+  it("maps aliased columns, skips bad rows with line numbers", () => {
+    const r = parseAmcuCsv("Member Code,Qty,Fat %,SNF %,CLR,Amount\n001,5.5,4.2,8.5,27.5,210\n002,0,4.2,8.5,27.5,\n003,6,4,8.4,27,150\n");
+    expect(r.rows.map((x) => x.farmer_code)).toEqual(["001", "003"]);
+    expect(r.errors).toEqual([{ line: 3, message: "quantity out of range" }]);
+  });
+  it("reports missing required columns", () => {
+    expect(parseAmcuCsv("a,b\n1,2").errors[0].message).toMatch(/Missing column/);
+  });
+  it("handles semicolon delimiters and decimal commas", () => {
+    expect(parseAmcuCsv("farmer;qty;fat;snf;clr\n7;4,5;4,1;8,5;27\n").rows[0].quantity_l).toBe(4.5);
+  });
+});
+
+describe("backoff", () => {
+  it("grows exponentially, is jittered and capped", () => {
+    expect(backoffMs(1, () => 0.5)).toBe(5000);
+    expect(backoffMs(2, () => 0.5)).toBe(10000);
+    expect(backoffMs(20, () => 0.5)).toBe(300000);
+    expect(backoffMs(3, () => 0)).toBeLessThan(backoffMs(3, () => 1));
+  });
+});
+
+const rec = (seq: number): CollectionRec => ({
+  id: uuid(), device_seq: seq, farmer_code: "001", shift: "AM", collected_at: "2026-11-02T06:00:00+05:30", day: "2026-11-02",
+  quantity_l: 5, fat_pct: 4.2, snf_pct: 8.5, clr: 27.5, amount_inr: null, source: "manual", sync: "pending", attempts: 0,
+});
+
+describe("sync queue", () => {
+  beforeEach(async () => {
+    _resetSyncForTests();
+    await db.kvSet("apiKey", "test-key");
+    await db.kvSet("apiUrl", "http://api.test");
+    for (const r of await db.records.all()) await db.records.put({ ...r, sync: "synced" });
+    await db.records.put({ ...rec(9999), sync: "synced" }); // keep store non-empty
+  });
+
+  it("keeps records pending on network failure, backs off, then drains and is idempotent on retry", async () => {
+    const a = rec(1), b = rec(0);
+    await db.records.put(a); await db.records.put(b);
+
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("offline")));
+    await syncNow();
+    expect((await db.records.all()).filter((r) => r.sync === "pending")).toHaveLength(2);
+    expect(getStatus().nextRetryAt).not.toBeNull();
+    expect(getStatus().lastError).toMatch(/Network/);
+
+    const sent: string[][] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith("/v1/collections/batch")) {
+        const recs = JSON.parse(init.body as string).records as { id: string; device_seq: number }[];
+        sent.push(recs.map((r) => String(r.device_seq)));
+        return new Response(JSON.stringify({ results: recs.map((r) => ({ id: r.id, status: r.device_seq === 1 ? "duplicate" : "created" })) }), { status: 200 });
+      }
+      return new Response("[]", { status: 200 }); // farmers / alerts pull
+    }));
+    await syncNow();
+    expect(sent).toEqual([["0", "1"]]); // sent in device order
+    expect((await db.records.all()).filter((r) => r.sync === "pending")).toHaveLength(0);
+    expect(getStatus().lastOkAt).not.toBeNull();
+  });
+
+  it("marks server rejections as terminal instead of retrying forever", async () => {
+    const r = rec(5);
+    await db.records.put(r);
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith("/v1/collections/batch")) {
+        const recs = JSON.parse(init.body as string).records as { id: string }[];
+        return new Response(JSON.stringify({ results: recs.map((x) => ({ id: x.id, status: "rejected", error: "unknown_farmer" })) }), { status: 200 });
+      }
+      return new Response("[]", { status: 200 });
+    }));
+    await syncNow();
+    const stored = (await db.records.all()).find((x) => x.id === r.id)!;
+    expect(stored.sync).toBe("rejected");
+    expect(stored.error).toBe("unknown_farmer");
+    expect(getStatus().failed).toBeGreaterThan(0);
+  });
+});
