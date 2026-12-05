@@ -122,7 +122,8 @@ def test_sustained_moderate_shift_needs_cusum_and_an_isolated_one_does_not_fire(
     sustained = month({day: (7.95 if 3 <= day <= 12 else 8.6) for day in range(1, 15)})
     flagged = pipeline.apply_rules(sustained, baseline)
     assert 3 not in set(flagged["serial_no"])  # first records: no sustained evidence yet
-    assert {5, 8, 12} <= set(flagged["serial_no"])
+    # CUSUM restarts after each alarm, so a sustained shift re-alarms every second record (not continuously)
+    assert {4, 6, 8, 10, 12} <= set(flagged["serial_no"])
     assert set(flagged["evidence_basis"]) == {"cusum"}
 
 

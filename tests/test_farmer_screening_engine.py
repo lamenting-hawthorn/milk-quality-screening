@@ -168,3 +168,21 @@ def test_run_cli_writes_alerts_and_rejections(tmp_path):
     alerts = pd.read_csv(out / "alerts.csv")
     assert len(alerts) > 0 and set(alerts["action"]) <= {"re-test", "send lab sample"}
     assert main([str(tmp_path / "missing.json")]) == 2
+
+
+def test_common_mode_is_leave_one_out():
+    import numpy as np
+
+    from farmer_screening.engine import _leave_one_out_median
+
+    rng = np.random.default_rng(3)
+    for n in (3, 4, 11, 12):
+        r = rng.normal(size=(n + 2, 5))
+        r[n // 2, 1] = r[0, 1]  # a tie
+        est = np.zeros(n + 2, dtype=bool)
+        est[:n] = True
+        full = np.median(r[est], axis=0)
+        got = _leave_one_out_median(r, est, full)
+        for i in range(n + 2):
+            pool = [j for j in range(n) if j != i]
+            assert np.allclose(got[i], np.median(r[pool], axis=0))

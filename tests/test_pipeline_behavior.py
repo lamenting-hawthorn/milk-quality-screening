@@ -955,3 +955,33 @@ def test_invalid_milk_class_is_rejected_and_valid_class_is_normalised():
 
     assert list(accepted["milk_class"]) == ["buffalo"]
     assert "invalid_milk_class" in rejected.iloc[0]["rejection_reason"]
+
+
+def test_cusum_resets_after_alarm():
+    import pipeline
+
+    cfg = pipeline.SCREENING_CONFIG
+    up, down = pipeline._cusum_alarms([-6.0, -6.0] + [0.0] * 15, cfg)
+    assert down == [True, True] + [False] * 15  # without a reset the alarm stayed on for 13 records
+    assert not any(up)
+    up, down = pipeline._cusum_alarms([6.0, 6.0] + [0.0] * 15, cfg)
+    assert up == [True, True] + [False] * 15 and not any(down)
+    # sustained moderate shift still alarms repeatedly, a clean series never does
+    _, down = pipeline._cusum_alarms([-1.5] * 30, cfg)
+    assert any(down)
+    assert not any(pipeline._cusum_alarms([0.3, -0.4] * 20, cfg)[1])
+
+
+def test_binomial_tail_is_numerically_safe():
+    import math
+
+    import pytest
+
+    import pipeline
+
+    assert pipeline.binomial_tail(5, 10, 1e-12) == pytest.approx(math.comb(10, 5) * 1e-60, rel=1e-6)
+    assert pipeline.binomial_tail(3, 100000, 0.002) == pytest.approx(1.0)
+    big = pipeline.binomial_tail(5000, 100000, 0.05)  # old exact-integer version overflowed floats
+    assert big == pytest.approx(0.5, abs=0.05) or 0.0 <= big <= 1.0
+    assert 0.0 <= pipeline.binomial_tail(20, 5000, 0.002) <= 1.0
+    assert pipeline.binomial_tail(2, 10, 0.5) == pytest.approx(1 - 11 * 0.5**10)

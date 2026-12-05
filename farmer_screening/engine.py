@@ -27,6 +27,36 @@ FLOORS = np.array([0.020, 0.006, 0.008, 0.040, 0.020])  # minimum relative scatt
 GROUPS = ("cow", "buffalo", "mixed", "unknown")
 
 
+def _leave_one_out_median(r: np.ndarray, est: np.ndarray, full_median: np.ndarray) -> np.ndarray:
+    """Per-row common mode: median of the OTHER established rows (column-wise).
+
+    Non-established rows are not in the pool, so they get the full median. An
+    established row never contributes to its own correction, so a scored farmer
+    cannot partly mask their own deviation.
+    """
+    out = np.broadcast_to(full_median, r.shape).copy()
+    idx = np.flatnonzero(est)
+    n = len(idx)
+    if n < 3:
+        return out
+    pool = r[idx]  # (n, M)
+    order = np.argsort(pool, axis=0, kind="stable")
+    srt = np.take_along_axis(pool, order, axis=0)
+    rank = np.empty_like(order)
+    np.put_along_axis(rank, order, np.arange(n)[:, None] * np.ones_like(order), axis=0)
+    m = n - 1
+
+    def rest(j: int) -> np.ndarray:  # j-th value of the pool with each row's own value removed
+        return np.where(j < rank, srt[j][None, :], srt[min(j + 1, n - 1)][None, :])
+
+    if m % 2:
+        loo = rest(m // 2)
+    else:
+        loo = 0.5 * (rest(m // 2 - 1) + rest(m // 2))
+    out[idx] = loo
+    return out
+
+
 @dataclass(frozen=True)
 class EngineConfig:
     half_life_obs: float = 21.0  # baseline half-life in observations per shift
@@ -203,11 +233,13 @@ class _SocietyRun:
                 mu_eff, sig_eff, _ = self._expected(priors, s, rows)
                 r = x[rows, s] - mu_eff
                 est = self.n[rows, s] >= cfg.min_obs_established
+                cm_rows = np.broadcast_to(cm[s], r.shape)
                 if est.sum() >= 10:
                     cm[s] = np.median(r[est], axis=0)
                     cm_n[s] = int(est.sum())
-                r_adj[rows, s] = r - cm[s]
-                z[rows, s] = np.clip((r - cm[s]) / sig_eff, -10, 10)
+                    cm_rows = _leave_one_out_median(r, est, cm[s])
+                r_adj[rows, s] = r - cm_rows
+                z[rows, s] = np.clip((r - cm_rows) / sig_eff, -10, 10)
                 sigma_store[rows, s] = sig_eff
 
             # ---- society-wide check (reference = older days, never today's own level)

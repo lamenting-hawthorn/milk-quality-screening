@@ -162,7 +162,7 @@ class ScreeningConfig:
     cusum_h: float = 5.0  # decision interval in z units
     cusum_z_cap: float = 6.0  # one outlier cannot dominate the statistic
     # Recurring indicator: signals must exceed what chance predicts.
-    expected_false_alarm_rate: float = 0.002  # per-record null rate; measured clean rate is ~0.0003 (see docs)
+    expected_false_alarm_rate: float = 0.002  # per-record null rate; measured clean rate is ~0.00013 (see docs); the margin is a safety margin, not a multiple-comparison correction
     recurring_alpha: float = 0.01
     recurring_min_signals: int = 2
     # Measurement provenance. SNF, fat and CLR are two independent measurements, not three: SNF is
@@ -743,15 +743,25 @@ def _record_order(df):
 
 
 def _cusum_alarms(z_values, config):
-    """One-sided upper/lower CUSUM over a time-ordered z series; True where the statistic exceeds h."""
+    """One-sided upper/lower CUSUM over a time-ordered z series; True where the statistic exceeds h.
+
+    The statistic resets to zero after each alarm.
+    """
     up = down = 0.0
     alarms_up, alarms_down = [], []
     for z in z_values:
         z = max(-config.cusum_z_cap, min(config.cusum_z_cap, z))
         up = max(0.0, up + z - config.cusum_k)
         down = max(0.0, down - z - config.cusum_k)
-        alarms_up.append(up > config.cusum_h)
-        alarms_down.append(down > config.cusum_h)
+        fired_up, fired_down = up > config.cusum_h, down > config.cusum_h
+        alarms_up.append(fired_up)
+        alarms_down.append(fired_down)
+        # Standard practice: restart the statistic after an alarm so a past excursion cannot keep
+        # the alarm on while later records are back to normal.
+        if fired_up:
+            up = 0.0
+        if fired_down:
+            down = 0.0
     return alarms_up, alarms_down
 
 
@@ -1005,7 +1015,7 @@ def apply_rules(df, baselines, milk_classes=None, config=SCREENING_CONFIG, solid
         }
 
         if baseline["record_count"] < 30:  # thin baseline: keep only extreme deviations
-            if not any(abs(value) > 3.5 for value in (z_snf, z_fat, z_clr)):
+            if not any(abs(value) > config.single_record_z for value in (z_snf, z_fat, z_clr)):
                 rules = dict.fromkeys(rules, 0)
                 corroborated = 0
 
@@ -1785,8 +1795,18 @@ def binomial_tail(k, n, p):
         return 0.0
     if p >= 1:
         return 1.0
-    lower = sum(math.comb(n, i) * p**i * (1 - p) ** (n - i) for i in range(k))
-    return max(0.0, 1.0 - lower)
+    # Sum the upper tail directly in log space (no 1 - lower cancellation, no huge integers), so it
+    # stays accurate for tiny p and cannot overflow for large n.
+    log_p, log_q = math.log(p), math.log1p(-p)
+    log_terms = []
+    top = -math.inf
+    for i in range(k, n + 1):
+        term = math.lgamma(n + 1) - math.lgamma(i + 1) - math.lgamma(n - i + 1) + i * log_p + (n - i) * log_q
+        log_terms.append(term)
+        top = max(top, term)
+        if i > n * p and term < top - 745:  # past the mode and negligible: the rest cannot matter
+            break
+    return min(1.0, math.exp(top) * sum(math.exp(t - top) for t in log_terms))
 
 
 def build_recurring_signal_indicators(report, minimum_signals=None, records=None, config=SCREENING_CONFIG):
