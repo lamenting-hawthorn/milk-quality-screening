@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from . import __version__
 from .config import Settings
 from .db import make_engine, make_session_factory
+from .decision import build_decision_hook
 from .migrations import migrate
 from .notify import StubNotifier
 from .report_routes import router as report_router
@@ -24,6 +25,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.engine = engine
     app.state.session_factory = make_session_factory(engine)
     app.state.scorer = load_scorer(settings.scorer_spec)
+    app.state.decision = build_decision_hook(
+        settings.decision_backend, settings.decision_audit_path, settings.decision_salt)
     app.state.notifier = StubNotifier()
     app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_methods=["*"],
                        allow_headers=["*"])
@@ -32,7 +35,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/healthz")
     def healthz():
-        return {"ok": True, "version": __version__, "scorer": f"{app.state.scorer.name}@{app.state.scorer.version}"}
+        hook = app.state.decision
+        return {"ok": True, "version": __version__, "scorer": f"{app.state.scorer.name}@{app.state.scorer.version}",
+                "decision_backend": hook.backend_name if hook else "off"}
 
     return app
 

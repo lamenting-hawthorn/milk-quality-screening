@@ -117,6 +117,14 @@ template|anthropic|openai-compatible` writes Markdown/PDF reports where every nu
 code-built fact table and the model (optional) only writes prose that a validator checks. See
 [docs/reports.md](docs/reports.md) (including data residency for hosted vs local models).
 
+## Decision layer (experimental)
+
+`decision_layer` is an optional "System One" layer above the engines: given a case an engine has already flagged, it answers typed questions
+(priority 1-5, re-test / lab sample / monitor, and triage of English, Hindi and Gujarati messages) with probabilities and a confidence, using an
+on-premises Laya model by default, an optional GPU model, an optional cloud API (off by default, data would leave the union's servers) or a
+deterministic rule fallback. It can only lower or route to a human, never raise severity or penalise, and every decision is audited.
+See [docs/decision-layer.md](docs/decision-layer.md); `decision-layer-eval` runs experiment M7 on synthetic data.
+
 ## Capabilities
 
 - Parses two common Excel milk-collection report layouts into a canonical schema.

@@ -80,10 +80,11 @@ def create_farmer(body: FarmerIn, p: Principal = Depends(farmer_admin), db: Sess
 def ingest(body: BatchIn, request: Request, p: Principal = Depends(secretary), db: Session = Depends(get_db)):
     if p.device_id is None or p.society_id is None:
         raise HTTPException(403, "This key is not bound to a device; ingestion needs a device-bound key")
-    out = services.ingest_batch(db, p, body.records, request.app.state.scorer)
+    out = services.ingest_batch(db, p, body.records, request.app.state.scorer, request.app.state.decision)
     audit(db, p, "collections.ingest", "device", p.device_id, p.society_id,
           {"received": len(body.records), "created": out["created"], "alerts_created": out["alerts_created"],
-           "statuses": _count([r["status"] for r in out["results"]])})
+           "statuses": _count([r["status"] for r in out["results"]]),
+           **({"decision_layer": out["decision"]} if out.get("decision") else {})})
     db.commit()
     return out
 
@@ -151,6 +152,7 @@ def _alert_out(a: Alert, events: list[AlertEvent] | None = None) -> dict:
          "day": a.day.isoformat(), "shift": a.shift, "kind": a.kind, "severity": a.severity, "score": a.score,
          "message": a.message, "details": a.details, "status": a.status, "resolution": a.resolution,
          "sample_id": a.sample_id, "scorer": a.scorer, "scorer_version": a.scorer_version,
+         "decision": (a.details or {}).get("decision_layer"),
          "created_at": a.created_at.isoformat(), "updated_at": a.updated_at.isoformat()}
     if events is not None:
         d["events"] = [{"id": e.id, "action": e.action, "from": e.from_status, "to": e.to_status, "note": e.note,
