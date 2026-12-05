@@ -45,6 +45,11 @@ a reverse proxy (nginx `client_max_body_size`, Caddy `request_body max_size`, or
 a little above the photo cap (`max_photo_bytes`, 5 MiB) and the largest batch you accept, and rate-limit at the same layer. Photo responses
 carry `X-Content-Type-Options: nosniff`.
 
+**Docker image and the repository packages.** The image builds from `apps/` only, so the repository packages that the API imports
+optionally (`reports`, `decision_layer`, `vision`) are not inside it: report endpoints return 503, the decision hook is disabled with a
+warning and `/v1/extractions` is unavailable until the build context is the repository root and the extras
+(`.[llm,decision-layer,vision]`) are installed. In a checkout or an `pip install -e .` environment they are found automatically.
+
 Optional Postgres: `docker compose up --build` (see comments in `docker-compose.yml`).
 The Postgres path is configured but **not exercised by the tests** (they use SQLite).
 

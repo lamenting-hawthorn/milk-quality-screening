@@ -2,11 +2,10 @@
 
 ## 0.4.0 - AI layers: grounded reports, decision layer, phone-photo vision
 
-Three optional layers around the unchanged statistical engines (methodology id `screening-v3-composite` is unchanged; package,
-`reports`, `decision_layer` and API versions are independent). Data flows: vision proposes data for a person to confirm, the
+Three optional layers around the unchanged statistical engines (methodology id `screening-v3-composite` is unchanged). Data flows: vision proposes data for a person to confirm, the
 engines detect, the decision layer prioritises/routes, and reports explain with every number taken from code. Results for the
 AI components are synthetic-only or fake-provider only; see "AI components and their validation status" in the README and
-`docs/architecture.md`. The PyPI/`pyproject.toml` version moves from 0.3.0 to 0.4.0 (0.3.1 was a changelog-only tag).
+`docs/architecture.md`. `pyproject.toml` moves from 0.3.0 (it had not been bumped for 0.3.1) to 0.4.0.
 
 ### grounded report writer
 

@@ -28,6 +28,40 @@ flowchart LR
     L["Deterministic synthetic generator"] --> A
 ```
 
+## AI layers (optional)
+
+Three optional packages sit around the statistical engines. None of them changes the engines, the methodology id
+(`screening-v3-composite`) or the canonical bundle; each can be removed without affecting detection.
+
+```mermaid
+flowchart LR
+    P["Phone photos: slip, register, lab printout, label, rapid-test strip"] --> V["vision/ (OCR + strip reader)"]
+    V -->|"proposed fields, human confirms"| R["Collection records (PWA / API)"]
+    R --> E["Statistical engines: pipeline.py, farmer_screening"]
+    E --> A["Alerts and review cases"]
+    A --> D["decision_layer/ (priority, next action, triage; can only lower or route to a human)"]
+    D --> AU["Hash-chained audit log"]
+    A --> W["reports/ (grounded report writer)"]
+    D --> W
+    E --> B["Analysis bundle"] --> W
+    W --> O["Markdown / PDF reports"]
+```
+
+1. **Statistical engines first.** `pipeline.py` and `farmer_screening` detect and score. Everything downstream consumes their output.
+2. **Vision feeds data in.** `vision/` turns photos into typed field proposals with confidence and review flags. A person confirms before
+   anything becomes a record, and strip readings are stored next to (never over) the human result (`rapid_tests.strip_reading`, API
+   migration 2). It sits upstream of the engines and only supplies candidate inputs.
+3. **Decision layer above the engines.** `decision_layer/` receives an identifier-free state for an alert the engine already raised and may
+   lower its priority/action (capped, confidence-gated) or route it to a human; it cannot raise severity, penalise or reject. API hook:
+   `DCS_DECISION_BACKEND`, result in `details.decision_layer` and `decision` on alerts. Every decision is audited.
+4. **Reports last.** `reports/` writes prose over a code-built fact table (every number is a `{{fact:ID}}` substitution) and validates it.
+   With the default `template` provider no model is involved. It reads the bundle and, optionally, the decision output.
+5. **API integration.** `apps/api` exposes `/v1/reports/*`, `/v1/extractions`, the alert `decision` field and the rapid-test `read_strip`
+   option. Each loads its package lazily and degrades (503, hook disabled with a warning, or `DCS_VISION=0`) when the package is absent,
+   which is the case inside the Docker image that only contains `apps/`. Schema migrations are ordered (1 baseline, 2 `strip_reading`).
+
+Statuses of each component's validation are in the README table "AI components and their validation status".
+
 ## Components
 
 ### Analysis engine

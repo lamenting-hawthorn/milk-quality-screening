@@ -173,7 +173,13 @@ def test_backend_failure_falls_back_to_rules_and_is_logged():
 def test_unavailable_backend_falls_back_too():
     from decision_layer import PplxDeciderBackend
 
-    layer = DecisionLayer(PplxDeciderBackend(device="cuda" if not __import__("torch", fromlist=["x"]).cuda.is_available() else "cuda:99"))
+    try:  # torch is optional; on a CUDA machine pin a device index that does not exist so the backend is unavailable
+        import torch
+
+        device = "cuda:99" if torch.cuda.is_available() else "cuda"
+    except ImportError:
+        device = "cuda"
+    layer = DecisionLayer(PplxDeciderBackend(device=device))
     assert layer.assess_case(req()).backend == "rule"
 
 
