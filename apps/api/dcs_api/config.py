@@ -16,3 +16,9 @@ class Settings:
     )
     max_photo_bytes: int = 5 * 1024 * 1024
     max_batch_records: int = 500
+    # LLM providers a union_qa key may request for generated reports. "template" never calls a model. Enabling
+    # "anthropic" (or a non-local openai-compatible endpoint) sends the selected facts to that third party: a
+    # deployment decision, so it is configured here and never chosen by the caller alone. See docs/reports.md.
+    report_providers: tuple[str, ...] = field(
+        default_factory=lambda: tuple(x.strip() for x in os.getenv("DCS_REPORT_PROVIDERS", "template").split(",") if x.strip())
+    )

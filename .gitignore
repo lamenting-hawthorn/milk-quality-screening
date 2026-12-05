@@ -49,5 +49,6 @@ build/
 # Generated application output
 output/
 reports/
+!/reports/
 artifacts/
 demo-output/

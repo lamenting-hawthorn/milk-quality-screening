@@ -8,6 +8,7 @@ from .config import Settings
 from .db import make_engine, make_session_factory
 from .migrations import migrate
 from .notify import StubNotifier
+from .report_routes import router as report_router
 from .routes import router
 from .scoring import load_scorer
 
@@ -27,6 +28,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_methods=["*"],
                        allow_headers=["*"])
     app.include_router(router)
+    app.include_router(report_router)
 
     @app.get("/healthz")
     def healthz():
