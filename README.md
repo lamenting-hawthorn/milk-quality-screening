@@ -69,7 +69,9 @@ milk-quality-validate "data/input/Facility milk collection for the month of Apri
   --output validation-report.json
 ```
 
-Each reportable signal opens a durable local review case. Track the human
+Each reportable signal opens a durable local review case. Shared events that
+are kept out of the individual report open facility- and route-level cases
+(`case_scope` `FACILITY` or `ROUTE` in `review_cases`). Track the human
 workflow and link the controlled resample or laboratory disposition:
 
 ```bash
@@ -105,6 +107,35 @@ The accepted workbook layouts and analytical boundaries are documented in
   idempotent reporting-period records.
 - Surfaces recurring screening patterns and durable review cases for resample
   and confirmatory-test follow-up.
+- Controls false alarms with per-society CUSUM and large-deviation evidence, and
+  uses milk-class-aware guardrails relative to each society's own baseline
+  (optional `Milk Class` column: cow, mixed or buffalo; inferred when absent).
+- Routes shared (multi-society) events to facility- and vehicle-level review
+  cases instead of dropping them.
+
+## Known limitations
+
+- This is statistical process control, not a learned model, and it screens
+  society-level records: one farmer's dilution inside a pooled society record is
+  averaged away.
+- On synthetic realistic-noise data (24 societies, 10 seeds) the engine flags
+  0.03% of clean records and detects at least 97% of 10% water dilution in cow,
+  mixed and buffalo societies, but only about 9 to 24% of 5% dilution and
+  about 7 to 18% of "balanced" adulteration that restores CLR. Reproduce with
+  `python tests/realistic_noise.py --seeds 10`. These numbers are synthetic and
+  unvalidated on field data; see [Methodology](docs/methodology.md).
+- Guardrail defaults are per milk class and inferred from baseline fat and CLR
+  when no class is supplied; supply the class where it is known.
+- SNF is often formula-derived from CLR and fat, so it is not independent
+  evidence, and R1 with R7 still escalate together.
+- Hosted multi-tenant use is not ready; see the
+  [hosted deployment boundary](docs/hosted-deployment.md).
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md). Version 0.2.0 (methodology
+`screening-v2-controlled`) fixes the clean-month "insufficient history" label,
+milk-class-dependent guardrails, false-alarm load, and hidden coordinated events.
 
 ## Why this project exists
 
