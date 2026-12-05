@@ -1,5 +1,98 @@
 # Changelog
 
+## 0.4.0 - AI layers: grounded reports, decision layer, phone-photo vision
+
+Three optional layers around the unchanged statistical engines (methodology id `screening-v3-composite` is unchanged). Data flows: vision proposes data for a person to confirm, the
+engines detect, the decision layer prioritises/routes, and reports explain with every digit taken from code (fact table or caller slot). Results for the
+AI components are synthetic-only or fake-provider only; see "AI components and their validation status" in the README and
+`docs/architecture.md`. `pyproject.toml` moves from 0.3.0 (it had not been bumped for 0.3.1) to 0.4.0.
+
+### grounded report writer
+
+- **New `reports/` package and docs/reports.md.** Monthly union report, single-case summary, farmer notice (en/hi/gu) and
+  WhatsApp/SMS-length manager update (en/hi/gu), written as prose with `{{fact:ID}}` placeholders over a code-built fact
+  table (every number, date, count, ID with a source reference). A validator rejects typed digits, unknown or out-of-scope
+  fact IDs, accusatory language (configurable en/hi/gu blocklist, stricter for farmer text) and missing "screening signal,
+  not proof" caveats; one retry with feedback, then a deterministic template, so a report is always produced.
+- Providers: `template` (no model, default), `anthropic`, `openai-compatible` (vLLM/Ollama/local, defaults to a local
+  endpoint). SDKs are in the optional `[llm]` extra; keys come from environment variables. Data-residency notes in the docs.
+- Markdown and PDF output with an appendix of every fact used and its source ID. `milk-quality-report --bundle B --type
+  monthly|case|farmer|manager --lang en|hi|gu --provider ...` (the old positional form still works).
+- API: `POST /v1/reports/case` and `/v1/reports/monthly` (union_qa, tenant-scoped, audited; non-template providers must be
+  enabled with `DCS_REPORT_PROVIDERS`).
+- Free text never reaches a report or an LLM prompt: engine/DB reasons are replaced by controlled reason codes rendered from fixed
+  per-language wording, resolutions/dispositions map to a controlled vocabulary (unknown becomes `other`), and remaining text/id facts
+  are screened (accusations, e-mail, URLs, phone numbers, honorific names, long sentences) and replaced by `[withheld]`. The
+  API `resolution` enum gains `farmer_unreachable` and `other`; the free-text `note` stays in the database for audit only. The
+  validator also normalises NFKC and strips zero-width characters, expands English/Hindi/Gujarati number words, catches bare
+  domains and placeholders inside URLs, and has a longer accusation list. Hindi and Gujarati wording is machine-generated.
+  Honest limits: personal-name detection is heuristic, and farmer notices from a model have no positive approved-wording check
+  (`GroundingConfig(farmer_template_only=True)` provides one).
+- Hindi and Gujarati text is machine-generated and needs native-speaker review; reports in those languages say so.
+
+### independent-review fixes (this release)
+
+- Reports: free text excluded from reports and prompts (see above); validator bypasses closed (invisible characters, number words,
+  bare domains, placeholders in URLs, more accusation terms); default output moved to `out/reports/` and `.gitignore` tightened so only
+  the root `reports/` Python package is tracked.
+- Decision layer: final priority/action can never exceed the engine's, per field (the PERSISTENT floor only limits lowering; explicit
+  check instead of `assert`; `lowered` per field); invalid wire answers (NaN/inf, out of range, not summing to 1, score inconsistent with
+  probabilities) are backend failures: rule fallback and escalate; NaN confidence escalates; audit chain is safe across processes
+  (`flock`, tail hash re-read under the lock) and decision audit entries are written after the ingest transaction commits (or marked
+  `rolled_back`); model inference inside ingest is bounded by `DCS_DECISION_BUDGET_S` (default 2 s), the rest gets the rule mapping and
+  `rescore_pending`; `DCS_DECISION_SALT` documented, `DECISION_LAYER_SALT` accepted as an alias.
+
+### decision layer (experiment M7)
+
+New package `decision_layer/`: a "System One" layer **above** the statistical engines. It answers typed questions about a case an
+engine has already flagged (`priority` 1-5, `next_action` re_test / lab_sample / monitor, `text_triage` for English / Hindi / Gujarati
+messages plus a `needs_human_followup` yes/no) and never replaces detection. Methodology ids are unchanged. See `docs/decision-layer.md`.
+
+- **Backends** behind one typed interface: `LayaBackend` (default model, on-premises, Laya 0.5.12 from PyPI, checkpoints
+  `convaiinnovations/laya` `typed-decisions` and `multilingual`; run for real on CPU here), `PplxDeciderBackend` (optional, CUDA, adapter
+  only, not run here), `JevBackend` (optional cloud API, off unless `DECISION_LAYER_ALLOW_CLOUD=1` and `TYPESAFE_API_KEY`; farmer data would leave
+  the union's servers, a DPDP concern) and `RuleBackend` (deterministic fallback, always available).
+- **Serialiser:** farmer alerts and society review cases become a compact identifier-free state (no names, phones, farmer codes, society
+  names or dates); references are keyed hashes. Free text gets best-effort regex redaction of phone numbers, e-mails and long numbers (Hindi / Gujarati digits included); names inside free text are not detected.
+- **Safety policy in code:** the layer can only lower the engine's priority / action (by a capped amount, with enough confidence) or route to a human;
+  confidence below 0.60 (or NaN) escalates; PERSISTENT alerts have a floor that limits lowering and never raises above the engine; no reject or penalty action exists; every decision is written to a hash-chained
+  audit log (backend, model version, inputs hash, answers, probabilities, outcome).
+- **`decision-layer-eval` (M7):** compares each available backend with ranking by the engine's own score on synthetic farmer-level alerts (precision@k,
+  R-precision, average precision, ECE, Brier, escalation rate, latency, plus a 30-message multilingual triage smoke test). Synthetic ground truth cannot
+  validate real performance. First result: zero-shot Laya is not informative here (every case escalated); the rule backend is not better than the engine score either.
+- **API (`apps/api`):** `DCS_DECISION_BACKEND` (default `rule`; `laya`, `pplx`, `jev`, `off`) annotates new alerts in `details.decision_layer` and returns `decision`
+  on alerts; tenant scoping and the audit log are unchanged (the ingest audit row gains a summary); a backend failure falls back to rules and never fails ingest.
+- New optional extra `decision-layer` (`laya`). Core code needs only the existing dependencies.
+
+### phone-photo vision (`vision/`)
+
+Turns phone photos taken at a village dairy society into structured, human-confirmable data. Everything is a **proposal**
+for a person to confirm; rapid-test readings remain screening aids confirmed by an accredited lab.
+
+- **OCR backends** behind one interface: `MirageBackend` (Cactus Compute Mirage, `pip install cactus-compute`, ~22 MB 2-bit
+  `.cact`, run through the Cactus engine; reads Latin script only) and `RapidOCRBackend` (PP-OCR on ONNX Runtime, CPU fallback).
+  Mirage pages with more than ~32 text regions are re-read in overlapping bands; telemetry is off by default.
+- **Document extractors** with typed fields, per-field confidence and `ok / review / missing` status: AMCU receipt slip or screen,
+  collection register page, lab result printout, sample tube label (barcode/QR via zxing-cpp, cross-checked with printed text).
+  Configurable plausibility ranges (fat 2-10, SNF 7-10.5, CLR 20-35, ...), amount = quantity x rate cross-check, implausible or
+  low-confidence values are flagged, never corrected or guessed.
+- **Rapid-test strip reader**: strip and reference-card localisation, card-based white balance, CIELAB zone colour, CIEDE2000
+  classification into positive / negative / unclear per test (urea, detergent, starch, sugar, neutraliser, salt), blur / glare /
+  exposure / control-zone gates. **Bundled kit profiles are uncalibrated placeholders**; calibrate per kit against the lab in M3
+  (`vision-calibrate` derives references from lab-labelled measurements).
+- **Synthetic data + `vision-eval`**: seeded receipt, register, lab, label and strip generators with blur, noise, rotation,
+  perspective, lighting and glare; field accuracy, silent-error rate, CER, strip accuracy, false-call and "unclear" rates per
+  condition. Synthetic images do not validate real-world accuracy.
+- **API**: `POST /v1/extractions` (secretary/device keys, tenant-scoped farmer check, upload cap, audit entry without values,
+  photo not stored, 429 when busy); `POST /v1/rapid-tests` accepts `read_strip` and stores the proposal in the new
+  `rapid_tests.strip_reading` column (migration 2) next to, never over, the human result. `DCS_VISION`, `DCS_VISION_BACKEND`,
+  `DCS_VISION_CONFIG`, `DCS_STRIP_KIT`.
+- **PWA**: "Scan slip" on the entry form pre-fills values for confirmation (en/hi/gu strings; hi/gu need native review);
+  every flagged value stays highlighted and blocks Save until that field is confirmed with its own "Value is correct" button or edited (no "tap Save again" shortcut); the out-of-range warning is separate and still asks for one deliberate second tap.
+- CLIs print `--help` and a one-line install hint (exit status 2) when Pillow, NumPy or OpenCV are missing. Images over `VISION_MAX_PIXELS` (default 24 MP, was 50 MP) are refused from the header before decoding; JPEGs are decoded at reduced size when a `max_side` is given. Run the API behind a reverse proxy that limits request bodies.
+- Packaging: extras `vision` (OpenCV, Pillow, RapidOCR, zxing-cpp) and `vision-mirage` (cactus-compute); CLIs `vision-eval`,
+  `vision-extract`, `vision-synth`, `vision-calibrate`. See `docs/vision.md`.
+
 ## 0.3.1 - review fixes
 
 Fixes from an independent review of the v2 enterprise foundation branch. Methodology id unchanged.

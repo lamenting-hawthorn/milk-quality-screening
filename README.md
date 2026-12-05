@@ -110,6 +110,43 @@ farmer-screening-eval --out-dir eval/        # synthetic evaluation: CSV + markd
 farmer-screening-run collection.csv          # validate a CSV/Excel export and write alerts
 ```
 
+## Grounded reports (optional LLM)
+
+`milk-quality-report --bundle bundle.json --type monthly|case|farmer|manager --lang en|hi|gu --provider
+template|anthropic|openai-compatible` writes Markdown/PDF reports where every digit is substituted from a
+code-built fact table (or a caller-supplied slot) and the model (optional) only writes prose that a validator checks. Free-text
+fields (alert messages, resolutions, notes) are never rendered or sent to a model; only controlled codes and screened values are. See
+[docs/reports.md](docs/reports.md) (including data residency for hosted vs local models).
+
+## Decision layer (experimental)
+
+`decision_layer` is an optional "System One" layer above the engines: given a case an engine has already flagged, it answers typed questions
+(priority 1-5, re-test / lab sample / monitor, and triage of English, Hindi and Gujarati messages) with probabilities and a confidence, using an
+on-premises Laya model by default, an optional GPU model, an optional cloud API (off by default, data would leave the union's servers) or a
+deterministic rule fallback. It is built so the final priority and action never exceed the engine's own (it can lower them, within limits, or route to a human), it has no
+reject or penalty action, and every decision is audited.
+See [docs/decision-layer.md](docs/decision-layer.md); `decision-layer-eval` runs experiment M7 on synthetic data.
+
+## Phone-photo vision (optional)
+
+`vision/` reads photos of AMCU receipt slips, register pages, lab printouts and sample labels, and rapid-test strips, into
+**proposed** typed fields with confidence and review flags for a person to confirm (`vision-extract`, `vision-synth`, `vision-eval`,
+`vision-calibrate`; API `POST /v1/extractions`; PWA "Scan slip"). Install with `pip install -e ".[vision]"` (CPU RapidOCR on
+Python < 3.13) or `".[vision-mirage]"` for Cactus Mirage. See [docs/vision.md](docs/vision.md).
+
+## AI components and their validation status
+
+The AI layers are optional and sit around the statistical engines (see [docs/architecture.md](docs/architecture.md)). Treat every
+result below as engineering evidence, not field validation.
+
+| Component | What was actually run | Status |
+| --- | --- | --- |
+| Statistical engines (`pipeline.py`, `farmer_screening`) | Synthetic benchmarks and unit tests | Not validated on prospective field data |
+| Decision layer (`decision_layer/`, experiment M7) | Real Laya 0.5.12 zero-shot on CPU, rule backend, synthetic alerts only | Real Laya zero-shot did **not** beat ranking by the engine score (it escalated every case); the rule backend did not either. PPLX and Jev adapters were not run. Keep the default `rule` backend; fine-tuning and a real-data M7 are open |
+| Vision OCR (`vision/`) | Cactus Mirage and RapidOCR both ran on synthetic and sample images | Synthetic images only; real slip/register accuracy unmeasured; Mirage reads Latin script only (Hindi/Gujarati not covered) |
+| Rapid-test strip reader (`vision/strips`) | Synthetic strips | Bundled kit thresholds are uncalibrated placeholders; they need calibration against the lab in M3 (`vision-calibrate`) before any use |
+| LLM report writer (`reports/`) | Anthropic and OpenAI-compatible providers exercised with fakes only; template provider and validator run for real | No live model output reviewed; Hindi/Gujarati need native-speaker review |
+
 ## Capabilities
 
 - Parses two common Excel milk-collection report layouts into a canonical schema.
@@ -159,7 +196,8 @@ farmer-screening-run collection.csv          # validate a CSV/Excel export and w
 
 ## Changelog
 
-See [CHANGELOG.md](CHANGELOG.md). Version 0.3.0 (methodology
+See [CHANGELOG.md](CHANGELOG.md). Version 0.4.0 adds the optional grounded report writer,
+decision layer and phone-photo vision (see below); methodology is unchanged. Version 0.3.0 (methodology
 `screening-v3-composite`) merges the duplicate SNF/CLR rules, removes the
 facility-shift common mode before testing, and reports route and facility
 clusters instead of suppressing them. Version 0.2.0 (`screening-v2-controlled`)
@@ -190,6 +228,9 @@ See [SECURITY.md](SECURITY.md) for private vulnerability reporting and
 - [Methodology](docs/methodology.md) — rules, baseline policy, intended use, and limitations
 - [Validation experiments](docs/experiments.md) — detection benchmark, lab-record retrospective, analyser drift
 - [Field-pilot guide](docs/field-pilot.md) — prospective validation and evidence requirements
+- [Grounded reports](docs/reports.md) — fact table, validator, providers, data residency
+- [Decision layer](docs/decision-layer.md) — System One layer, safety policy, experiment M7
+- [Phone-photo vision](docs/vision.md) — slip/register/lab/label extraction, rapid-test strip reader, Cactus Mirage and CPU backends, synthetic evaluation
 - [Hosted deployment boundary](docs/hosted-deployment.md) — multi-tenant security prerequisites
 - [Contributing](CONTRIBUTING.md) — contributor workflow and privacy requirements
 - [Security](SECURITY.md) — vulnerability reporting and deployment responsibilities

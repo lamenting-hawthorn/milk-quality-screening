@@ -1,6 +1,7 @@
 """Ingest + alert generation."""
 from __future__ import annotations
 
+import logging
 from datetime import timedelta
 from zoneinfo import ZoneInfo
 
@@ -24,7 +25,7 @@ def view(r: CollectionRecord) -> RecordView:
     )
 
 
-def ingest_batch(db: Session, p: Principal, raw_records: list[dict], scorer: Scorer) -> dict:
+def ingest_batch(db: Session, p: Principal, raw_records: list[dict], scorer: Scorer, decision=None) -> dict:
     assert p.device_id and p.society_id
     society = db.get(Society, p.society_id)
     tz = ZoneInfo(society.timezone)
@@ -105,11 +106,12 @@ def ingest_batch(db: Session, p: Principal, raw_records: list[dict], scorer: Sco
         results[item.id] = {"id": item.id, "status": "created", "chain_index": rec.chain_index,
                             "record_hash": rec.record_hash}
 
-    alerts = generate_alerts(db, p, created, scorer)
+    summary: dict = {}
+    alerts = generate_alerts(db, p, created, scorer, decision, summary)
     for r in created:
         results[r.id]["alerts"] = alerts.get(r.id, 0)
     return {"results": list(results.values()), "created": len(created),
-            "alerts_created": sum(alerts.values())}
+            "alerts_created": sum(alerts.values()), "decision": summary or None}
 
 
 def _society_history(db: Session, p: Principal, rec: CollectionRecord, lookback_days: int) -> list[RecordView]:
@@ -123,8 +125,11 @@ def _society_history(db: Session, p: Principal, rec: CollectionRecord, lookback_
     return [view(r) for r in rows]
 
 
-def generate_alerts(db: Session, p: Principal, records: list[CollectionRecord], scorer: Scorer) -> dict[str, int]:
+def generate_alerts(db: Session, p: Principal, records: list[CollectionRecord], scorer: Scorer,
+                    decision=None, summary: dict | None = None) -> dict[str, int]:
+    """Score new records and store alerts. ``decision`` (dcs_api.decision.DecisionHook) annotates those alerts."""
     out: dict[str, int] = {}
+    created_alerts: list[tuple[Alert, CollectionRecord]] = []
     needs_society = bool(getattr(scorer, "needs_society_history", False))
     lookback = int(getattr(scorer, "society_lookback_days", 60))
     society_cache: dict[tuple, list[RecordView]] = {}  # one query per society-day, shared by that day's records
@@ -145,12 +150,22 @@ def generate_alerts(db: Session, p: Principal, records: list[CollectionRecord], 
                 society_cache[key] = _society_history(db, p, rec, lookback)
             kwargs["society_history"] = society_cache[key]  # includes this record and same-day peers
         for sig in scorer.score(view(rec), history, **kwargs):
-            db.add(Alert(
+            alert = Alert(
                 union_id=rec.union_id, society_id=rec.society_id, farmer_id=rec.farmer_id,
                 record_id=rec.id, day=rec.day, shift=rec.shift, kind=sig.kind, severity=sig.severity,
                 score=sig.score, message=sig.message, details=sig.details,
                 scorer=scorer.name, scorer_version=scorer.version,
-            ))
+            )
+            db.add(alert)
+            created_alerts.append((alert, rec))
             out[rec.id] = out.get(rec.id, 0) + 1
+    if decision is not None and created_alerts:
+        try:
+            result = decision.annotate(created_alerts, db.info.setdefault("decision_audit_pending", []))
+        except Exception:  # noqa: BLE001 - the layer is advisory; ingest must never fail because of it
+            logging.getLogger(__name__).exception("decision layer failed; alerts stored without annotation")
+            result = {"annotated": 0, "error": True}
+        if summary is not None:
+            summary.update(result)
     db.flush()
     return out

@@ -97,5 +97,14 @@
   "common.cancel": "Cancel",
   "common.view": "View",
   "common.receipt": "Receipt",
-  "common.error": "Something went wrong"
+  "common.error": "Something went wrong",
+  "scan.button": "Scan slip",
+  "scan.reading": "Reading photo...",
+  "scan.done": "Read from photo. Confirm or correct every highlighted value (Save stays blocked until you do).",
+  "scan.confirm": "Value is correct",
+  "scan.unavailable": "Photo reading is not available on this server. Type the values.",
+  "scan.offline": "Photo reading needs a connection. Type the values or try later.",
+  "scan.failed": "Could not read the photo. Retake it flat and in good light, or type the values.",
+  "scan.unchecked": "Confirm or correct each highlighted value before saving: {fields}.",
+  "scan.otherDate": "The slip shows a different date ({d}). The entry is saved for today."
 }

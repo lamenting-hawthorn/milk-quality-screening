@@ -7,6 +7,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -27,8 +28,9 @@ from .models import (
     Society,
     utcnow,
 )
-from .schemas import ActionIn, Analyte, BatchIn, FarmerIn, LabResultIn, RapidResult, SampleIn
+from .schemas import ActionIn, Analyte, BatchIn, DocType, FarmerIn, LabResultIn, RapidResult, SampleIn
 from .security import Principal, audit, current_principal, get_db, get_scoped, require, scoped
+from .vision_service import VisionUnavailable
 
 router = APIRouter(prefix="/v1")
 
@@ -80,11 +82,22 @@ def create_farmer(body: FarmerIn, p: Principal = Depends(farmer_admin), db: Sess
 def ingest(body: BatchIn, request: Request, p: Principal = Depends(secretary), db: Session = Depends(get_db)):
     if p.device_id is None or p.society_id is None:
         raise HTTPException(403, "This key is not bound to a device; ingestion needs a device-bound key")
-    out = services.ingest_batch(db, p, body.records, request.app.state.scorer)
-    audit(db, p, "collections.ingest", "device", p.device_id, p.society_id,
-          {"received": len(body.records), "created": out["created"], "alerts_created": out["alerts_created"],
-           "statuses": _count([r["status"] for r in out["results"]])})
-    db.commit()
+    hook = request.app.state.decision
+    flush = getattr(hook, "flush_audit", None)
+    try:
+        out = services.ingest_batch(db, p, body.records, request.app.state.scorer, hook)
+        audit(db, p, "collections.ingest", "device", p.device_id, p.society_id,
+              {"received": len(body.records), "created": out["created"], "alerts_created": out["alerts_created"],
+               "statuses": _count([r["status"] for r in out["results"]]),
+               **({"decision_layer": out["decision"]} if out.get("decision") else {})})
+        db.commit()
+    except BaseException:
+        if flush is not None:
+            db.rollback()
+            flush(db, "rolled_back")  # the decision happened but its alert was not stored
+        raise
+    if flush is not None:  # only now is it true that the alerts these decisions describe exist
+        flush(db, "committed")
     return out
 
 
@@ -151,6 +164,7 @@ def _alert_out(a: Alert, events: list[AlertEvent] | None = None) -> dict:
          "day": a.day.isoformat(), "shift": a.shift, "kind": a.kind, "severity": a.severity, "score": a.score,
          "message": a.message, "details": a.details, "status": a.status, "resolution": a.resolution,
          "sample_id": a.sample_id, "scorer": a.scorer, "scorer_version": a.scorer_version,
+         "decision": (a.details or {}).get("decision_layer"),
          "created_at": a.created_at.isoformat(), "updated_at": a.updated_at.isoformat()}
     if events is not None:
         d["events"] = [{"id": e.id, "action": e.action, "from": e.from_status, "to": e.to_status, "note": e.note,
@@ -232,7 +246,17 @@ _UUID_RE = re.compile(r"^[0-9a-fA-F-]{36}$")
 def _rt_out(t: RapidTest) -> dict:
     return {"id": t.id, "society_id": t.society_id, "farmer_code": t.farmer_code, "record_id": t.record_id,
             "alert_id": t.alert_id, "analyte": t.analyte, "result": t.result, "tested_at": t.tested_at.isoformat(),
-            "kit_lot": t.kit_lot, "note": t.note, "has_photo": bool(t.photo_path), "photo_sha256": t.photo_sha256}
+            "kit_lot": t.kit_lot, "note": t.note, "has_photo": bool(t.photo_path), "photo_sha256": t.photo_sha256,
+            "proposed_reading": _proposed_reading_out(t)}
+
+
+def _proposed_reading_out(t: RapidTest) -> dict | None:
+    """Machine proposal stored beside the human result; `agrees` is informational and never changes `result`."""
+    r = t.strip_reading
+    if not r:
+        return None
+    return {**r, "agrees_with_entered_result": (r.get("result") == t.result) if r.get("result") in ("positive", "negative") and
+            t.result in ("positive", "negative") else None}
 
 
 @router.post("/rapid-tests", status_code=201)
@@ -241,6 +265,7 @@ async def post_rapid_test(
     id: str = Form(...), analyte: Analyte = Form(...), result: RapidResult = Form(...),
     tested_at: datetime = Form(...), farmer_code: str | None = Form(None), record_id: str | None = Form(None),
     alert_id: str | None = Form(None), kit_lot: str | None = Form(None), note: str | None = Form(None),
+    read_strip: bool = Form(False),  # optional: run the strip reader on the photo; stored as a PROPOSAL only
     photo: UploadFile | None = File(None),
     p: Principal = Depends(secretary), db: Session = Depends(get_db),
 ):
@@ -261,7 +286,9 @@ async def post_rapid_test(
             raise HTTPException(409, "rapid test id already stored with different content")
         # Late photo on a retry is allowed if none stored yet.
         if photo is not None and not existing.photo_path:
-            await _store_photo(request, db, existing, photo)
+            data = await _store_photo(request, db, existing, photo)
+            if read_strip:
+                await _attach_strip_reading(request, existing, data)
             db.commit()
         return {**_rt_out(existing), "duplicate": True}
 
@@ -279,14 +306,43 @@ async def post_rapid_test(
                   tested_at=tested_at, kit_lot=kit_lot, note=note, payload_digest=digest, created_by_key=p.key_id)
     db.add(t)
     if photo is not None:
-        await _store_photo(request, db, t, photo)
+        data = await _store_photo(request, db, t, photo)
+        if read_strip:
+            await _attach_strip_reading(request, t, data)
     audit(db, p, "rapid_test.create", "rapid_test", id, p.society_id,
-          {"analyte": analyte, "result": result, "has_photo": photo is not None})
+          {"analyte": analyte, "result": result, "has_photo": photo is not None,
+           "strip_reading": _audit_reading(t.strip_reading)})
     db.commit()
     return _rt_out(t)
 
 
-async def _store_photo(request: Request, db: Session, t: RapidTest, photo: UploadFile) -> None:
+def _audit_reading(r: dict | None) -> dict | None:
+    return None if not r else {"status": r.get("status"), "result": r.get("result"), "confidence": r.get("confidence"),
+                               "kit_id": r.get("kit_id"), "calibrated": r.get("calibrated")}
+
+
+async def _attach_strip_reading(request: Request, t: RapidTest, data: bytes) -> None:
+    """Run the optional strip reader. Failure or absence never blocks saving the human-entered result."""
+    svc = request.app.state.vision
+    if not svc.enabled or not svc.acquire():
+        return
+    try:
+        t.strip_reading = await run_in_threadpool(svc.read_strip, data, t.analyte)
+    finally:
+        svc.release()
+
+
+def _read_image_bytes(photo: UploadFile, max_bytes: int) -> bytes:
+    data = photo.file.read(max_bytes + 1)
+    if len(data) > max_bytes:
+        raise HTTPException(413, "Photo too large")
+    kind = next((v for k, v in _MAGIC.items() if data.startswith(k)), None)
+    if kind is None or (kind[1] == "webp" and data[8:12] != b"WEBP"):
+        raise HTTPException(415, "Photo must be JPEG, PNG or WebP")
+    return data
+
+
+async def _store_photo(request: Request, db: Session, t: RapidTest, photo: UploadFile) -> bytes:
     settings = request.app.state.settings
     data = await photo.read(settings.max_photo_bytes + 1)
     if len(data) > settings.max_photo_bytes:
@@ -300,6 +356,7 @@ async def _store_photo(request: Request, db: Session, t: RapidTest, photo: Uploa
     path.write_bytes(data)
     t.photo_path, t.photo_content_type = str(rel), kind[0]
     t.photo_sha256 = hashlib.sha256(data).hexdigest()
+    return data
 
 
 @router.get("/rapid-tests")
@@ -321,6 +378,62 @@ def rapid_test_photo(test_id: str, request: Request, p: Principal = Depends(secr
         raise HTTPException(404, "No photo")
     return FileResponse(request.app.state.settings.media_dir / t.photo_path, media_type=t.photo_content_type,
                         headers={"X-Content-Type-Options": "nosniff"})
+
+
+# ---------------------------------------------------------------- photo extraction (proposals only)
+@router.post("/extractions")
+def propose_extraction(
+    request: Request,
+    doc_type: DocType = Form("auto"),
+    photo: UploadFile = File(...),
+    p: Principal = Depends(secretary),
+    db: Session = Depends(get_db),
+):
+    """Read a photo of a receipt slip / register page / lab printout / sample label and return PROPOSED field values.
+
+    Nothing is saved as a record: the secretary reviews, edits and confirms in the normal entry flow. The photo is not
+    stored. The audit log records who asked, the document type, backend, photo hash and counts, never the values.
+    """
+    if p.society_id is None:
+        raise HTTPException(403, "Key not bound to a society")
+    svc = request.app.state.vision
+    if not svc.enabled:
+        raise HTTPException(503, "Photo extraction is disabled on this server")
+    data = _read_image_bytes(photo, request.app.state.settings.max_photo_bytes)
+    if not svc.acquire():
+        raise HTTPException(429, "Extraction is busy; try again in a moment")
+    try:
+        result = svc.extract(data, doc_type)
+    except VisionUnavailable as exc:
+        raise HTTPException(503, f"Photo extraction is not available: {exc}")
+    except (ValueError, OSError) as exc:  # undecodable / oversized image
+        raise HTTPException(422, f"Could not read the image: {exc}")
+    finally:
+        svc.release()
+    _flag_unknown_farmers(db, p, result)
+    out = result.to_dict()
+    out["photo_sha256"] = hashlib.sha256(data).hexdigest()
+    audit(db, p, "extraction.propose", "photo", out["photo_sha256"], p.society_id,
+          {"doc_type": out["doc_type"], "backend": out["backend"], "summary": out["summary"]})
+    db.commit()
+    return out
+
+
+def _flag_unknown_farmers(db: Session, p: Principal, result) -> None:
+    """Farmer codes are checked against THIS society only (tenant-scoped); unknown ones need a human look."""
+    fields = []
+    if "farmer_id" in result.fields:
+        fields.append(result.fields["farmer_id"])
+    fields += [row["farmer_id"] for row in result.rows if "farmer_id" in row]
+    codes = {f.value for f in fields if f.value is not None}
+    if not codes:
+        return
+    known = set(db.scalars(select(Farmer.code).where(Farmer.society_id == p.society_id, Farmer.union_id == p.union_id,
+                                                      Farmer.code.in_(codes))))
+    for f in fields:
+        if f.value is not None and f.value not in known:
+            f.issues.append("unknown_farmer_code")
+            f.status = "review"
 
 
 # ---------------------------------------------------------------- samples & lab results

@@ -1,0 +1,6 @@
+backend,ranking,n_alerts,base_rate,p_at_10,p_at_25,p_at_50,p_at_100,p_at_200,r_precision,avg_precision,p_at_25_seed_sd,p_at_100_seed_sd,escalation_rate,mean_ms,p95_ms,ece,brier,status
+engine-score,engine score,572,0.4668,1.0,1.0,1.0,1.0,0.915,0.7828,0.8939,0.0,0.095,,0.0,0.0,0.0495,0.1344,baseline (Platt-calibrated on a separate synthetic society)
+rule,layer priority (raw),572,0.4668,1.0,1.0,1.0,1.0,0.86,0.7453,0.8444,0.0,0.09,0.0,0.01,0.02,,,"ok (deterministic; probabilities are not calibrated, ECE/Brier n/a)"
+rule,layer priority after safety policy,572,0.4668,1.0,1.0,1.0,1.0,0.86,0.7453,0.8444,0.0,0.09,0.0,0.01,0.02,,,"ok (deterministic; probabilities are not calibrated, ECE/Brier n/a)"
+laya,layer priority (raw),572,0.4668,0.0,0.12,0.2,0.39,0.265,0.2547,0.3418,0.16,0.095,1.0,2488.38,4460.61,0.0785,0.2537,ok
+laya,layer priority after safety policy,572,0.4668,1.0,1.0,1.0,1.0,0.86,0.7453,0.8444,0.0,0.09,1.0,2488.38,4460.61,0.0785,0.2537,ok

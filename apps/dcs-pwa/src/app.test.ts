@@ -7,6 +7,7 @@ import { parseAmcuCsv } from "./csv";
 import * as db from "./db";
 import { localeKeys } from "./i18n";
 import { MAX_CHARS, renderReceipt } from "./receipt";
+import { proposalToForm, ReviewGate, type ExtractionResp } from "./scan";
 import { _resetSyncForTests, getStatus, requeueRecord, requeueRetryable, syncNow } from "./sync";
 import type { CollectionRec } from "./types";
 import { backoffMs, uuid } from "./util";
@@ -193,5 +194,73 @@ describe("device_seq recovery", () => {
     serverMax(10);
     await syncNow();
     expect(await db.nextSeq()).toBe(11);
+  });
+});
+
+describe("scan slip: proposal to form", () => {
+  const f = (value: string | number | null, status: "ok" | "review" | "missing" = "ok") => ({ value, confidence: 0.9, status, issues: [] as string[] });
+  const resp = (fields: ExtractionResp["fields"]): ExtractionResp =>
+    ({ status: "proposed", requires_confirmation: true, doc_type: "receipt", proposed: {}, fields, warnings: [] });
+
+  it("pre-fills values and flags everything that is not clean", () => {
+    const form = proposalToForm(resp({
+      farmer_id: f("001"), date: f("2026-11-12"), shift: f("PM"), quantity_l: f(12.5), fat_pct: f(14.2, "review"),
+      snf_pct: f(8.6), clr: f(null, "missing"), amount_inr: f(481.25),
+    }));
+    expect(form).toMatchObject({ code: "001", qty: "12.5", fat: "14.2", snf: "8.6", clr: "", amt: "481.25", shift: "PM", slipDate: "2026-11-12" });
+    expect([...form.unchecked].sort()).toEqual(["clr", "fat"]);
+  });
+  it("never marks a proposal as confirmed and leaves unread fields blank", () => {
+    const form = proposalToForm(resp({ farmer_id: f(null, "missing") }));
+    expect(form.code).toBe("");
+    expect(form.shift).toBeNull();
+    expect(form.unchecked.has("code")).toBe(true);
+    expect(form.unchecked.has("qty")).toBe(true); // absent field => still needs a person
+  });
+  it("ignores an unknown shift value instead of guessing", () => {
+    expect(proposalToForm(resp({ shift: f("X") })).shift).toBeNull();
+  });
+});
+
+describe("scan slip: per-field confirmation gate", () => {
+  it("blocks Save for as long as any flagged field is pending, however many times Save is tapped", () => {
+    const g = new ReviewGate();
+    g.load(["fat", "clr"]);
+    for (let i = 0; i < 5; i++) expect(g.evaluate(false)).toBe("unchecked"); // no second-tap shortcut
+    expect(g.pending(["code", "qty", "fat", "snf", "clr"])).toEqual(["fat", "clr"]);
+  });
+  it("needs each field confirmed or edited individually", () => {
+    const g = new ReviewGate();
+    g.load(["fat", "clr", "snf"]);
+    expect(g.confirm("fat")).toBe(true);
+    expect(g.evaluate(false)).toBe("unchecked");
+    g.edit("clr"); // typing a new value counts as having looked at it
+    expect(g.pending()).toEqual(["snf"]);
+    expect(g.confirm("qty")).toBe(false); // confirming an unflagged field does nothing
+    expect(g.evaluate(false)).toBe("unchecked");
+    g.confirm("snf");
+    expect(g.evaluate(false)).toBe("ok");
+  });
+  it("keeps the out-of-range warning separate: one deliberate second tap, and any edit asks again", () => {
+    const g = new ReviewGate();
+    g.load(["fat"]);
+    expect(g.evaluate(true)).toBe("unchecked"); // the unchecked warning comes first and does not use up the range ask
+    g.confirm("fat");
+    expect(g.evaluate(true)).toBe("range");
+    expect(g.evaluate(true)).toBe("ok");
+    g.edit("snf");
+    expect(g.evaluate(true)).toBe("range");
+    expect(g.evaluate(false)).toBe("ok");
+  });
+  it("a new proposal replaces pending state, and reset clears it after a save", () => {
+    const g = new ReviewGate();
+    g.load(["fat"]);
+    g.load(["code"]);
+    expect(g.pending()).toEqual(["code"]);
+    g.reset();
+    expect(g.evaluate(false)).toBe("ok");
+  });
+  it("has confirm-button and warning strings in every language", () => {
+    for (const k of ["scan.confirm", "scan.unchecked", "scan.done"]) expect(localeKeys("hi")).toContain(k);
   });
 });

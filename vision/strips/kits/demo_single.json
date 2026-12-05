@@ -1,0 +1,151 @@
+{
+  "version": "0.1.0",
+  "calibrated": false,
+  "description": "SYNTHETIC DEMO PROFILE. Colours are placeholders, not those of any real kit. Calibrate against the lab (M3) before use.",
+  "strip": {
+    "aspect": 8.0,
+    "handle_side": "left",
+    "handle_frac": 0.2
+  },
+  "thresholds": {},
+  "reference_card": {
+    "aspect": 3.2,
+    "patches": [
+      {
+        "name": "white",
+        "pos": 0.125,
+        "srgb": [
+          242,
+          242,
+          242
+        ]
+      },
+      {
+        "name": "light_grey",
+        "pos": 0.375,
+        "srgb": [
+          184,
+          184,
+          184
+        ]
+      },
+      {
+        "name": "mid_grey",
+        "pos": 0.625,
+        "srgb": [
+          118,
+          118,
+          118
+        ]
+      },
+      {
+        "name": "dark_grey",
+        "pos": 0.875,
+        "srgb": [
+          52,
+          52,
+          52
+        ]
+      }
+    ],
+    "patch_size": 0.55,
+    "note": "Print on matte stock; measure the real patch values with a spectrophotometer and put them here."
+  },
+  "kit_id": "demo-single",
+  "zones": [
+    {
+      "id": "pad",
+      "test": null,
+      "pos": 0.45,
+      "radius": 0.34
+    },
+    {
+      "id": "control",
+      "role": "control",
+      "pos": 0.78,
+      "radius": 0.3
+    }
+  ],
+  "tests": {
+    "urea": {
+      "negative": [
+        90,
+        -3,
+        25
+      ],
+      "positive": [
+        60,
+        -28,
+        -10
+      ]
+    },
+    "detergent": {
+      "negative": [
+        85,
+        -8,
+        12
+      ],
+      "positive": [
+        62,
+        -30,
+        -28
+      ]
+    },
+    "starch": {
+      "negative": [
+        80,
+        10,
+        55
+      ],
+      "positive": [
+        28,
+        5,
+        -18
+      ]
+    },
+    "sugar": {
+      "negative": [
+        86,
+        4,
+        20
+      ],
+      "positive": [
+        55,
+        48,
+        28
+      ]
+    },
+    "neutraliser": {
+      "negative": [
+        78,
+        24,
+        46
+      ],
+      "positive": [
+        48,
+        62,
+        14
+      ]
+    },
+    "salt": {
+      "negative": [
+        58,
+        38,
+        42
+      ],
+      "positive": [
+        84,
+        4,
+        56
+      ]
+    }
+  },
+  "control": {
+    "lab": [
+      72,
+      -2,
+      6
+    ],
+    "max_delta_e": 18.0
+  }
+}

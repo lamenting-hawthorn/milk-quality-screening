@@ -7,6 +7,7 @@ local-data/
 *.xlsx
 *.csv
 !experiments/examples/*.csv
+!docs/decision-layer-m7/*.csv
 *.db
 *.db-*
 *.pdf
@@ -48,6 +49,12 @@ build/
 
 # Generated application output
 output/
+out/
+
+# Generated report directories (any `reports/` below the root, and anything non-Python inside the root one)
 reports/
+!/reports/
+/reports/*
+!/reports/*.py
 artifacts/
 demo-output/

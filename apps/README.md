@@ -45,6 +45,11 @@ a reverse proxy (nginx `client_max_body_size`, Caddy `request_body max_size`, or
 a little above the photo cap (`max_photo_bytes`, 5 MiB) and the largest batch you accept, and rate-limit at the same layer. Photo responses
 carry `X-Content-Type-Options: nosniff`.
 
+**Docker image and the repository packages.** The image builds from `apps/` only, so the repository packages that the API imports
+optionally (`reports`, `decision_layer`, `vision`) are not inside it: report endpoints return 503, the decision hook is disabled with a
+warning and `/v1/extractions` is unavailable until the build context is the repository root and the extras
+(`.[llm,decision-layer,vision]`) are installed. In a checkout or an `pip install -e .` environment they are found automatically.
+
 Optional Postgres: `docker compose up --build` (see comments in `docker-compose.yml`).
 The Postgres path is configured but **not exercised by the tests** (they use SQLite).
 
@@ -55,6 +60,24 @@ The Postgres path is configured but **not exercised by the tests** (they use SQL
 4. **Alerts**: fetch alerts, tap Seen / Re-test / Lab sample taken. Actions queue offline and sync later.
 5. **Rapid test**: pick farmer, test, result, take a photo (phone camera). **Receipt** from any entry in en/hi/gu.
 6. **Today > Import AMCU CSV** with columns like `Member Code, Qty, Fat %, SNF %, CLR, Amount`.
+
+## Decision layer hook
+
+`DCS_DECISION_BACKEND` (`rule` default, `laya`, `pplx`, `jev`, `off`) annotates new alerts with a suggested priority and next action
+(`decision` on `GET /v1/alerts`), stored under `details.decision_layer`. Its final priority/action never exceed the scorer's suggestion (it may lower them within limits, or flag the alert for a human); the
+alert itself is unchanged. Set `DCS_DECISION_SALT` (stable pseudonymous references) and optionally `DCS_DECISION_AUDIT` (JSONL). Like the farmer
+adapter it imports the repository's package (`decision_layer`); the Docker image only contains `apps/`, so there the hook is disabled with a
+warning. See `../docs/decision-layer.md`.
+
+## Photo extraction and strip reading (optional)
+
+`POST /v1/extractions` reads a photo of a receipt slip, register page, lab printout or sample label and returns **proposed**
+field values with per-field confidence and review flags; nothing is saved as a record (the PWA's **Scan slip** button
+pre-fills the entry form and keeps unchecked values highlighted until the secretary edits or confirms them). The rapid-test
+upload accepts `read_strip=true` to store a machine **proposal** beside the human-entered result. It needs the repository's
+`vision` package (`pip install -r api/requirements-vision.txt`; `DCS_VISION=0` turns it off; `DCS_VISION_BACKEND=mirage` selects the
+Cactus on-device model). The Docker image does not include `vision/` yet: extend the build context to the repository root to
+enable it there. Details, limits and the calibration protocol: [`../docs/vision.md`](../docs/vision.md).
 
 ## Architecture
 
