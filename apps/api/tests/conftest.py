@@ -30,8 +30,11 @@ class World:
 
 def _society(db, union, code, farmers=("001", "002")):
     soc = Society(union_id=union.id, code=code, name=code)
-    db.add(soc); db.flush()
-    dev = Device(union_id=union.id, society_id=soc.id, label=code); db.add(dev); db.flush()
+    db.add(soc)
+    db.flush()
+    dev = Device(union_id=union.id, society_id=soc.id, label=code)
+    db.add(dev)
+    db.flush()
     for c in farmers:
         db.add(Farmer(union_id=union.id, society_id=soc.id, code=c, name=f"Farmer {c}", language="en",
                       phone="+919000000000", notify_consent=True))
@@ -51,7 +54,8 @@ def world(tmp_path):
     w = World(app)
     with Session(app.state.engine) as db:
         u1, u2 = Union(code="U1", name="U1"), Union(code="U2", name="U2")
-        db.add_all([u1, u2]); db.flush()
+        db.add_all([u1, u2])
+        db.flush()
         s1, d1 = _society(db, u1, "S1")
         s1b, d1b = _society(db, u1, "S1B")
         s2, d2 = _society(db, u2, "S2")

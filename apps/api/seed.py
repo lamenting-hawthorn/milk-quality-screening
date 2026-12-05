@@ -12,15 +12,14 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session
-
+from dcs_api import services
 from dcs_api.db import make_engine
 from dcs_api.migrations import migrate
-from dcs_api.models import ApiKey, Device, Farmer, Union, Society
+from dcs_api.models import ApiKey, Device, Farmer, Society, Union
 from dcs_api.scoring import DeviationScorer
 from dcs_api.security import Principal, generate_key, hash_key
-from dcs_api import services
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 NAMES = [("Ramilaben Patel", "gu"), ("Kanjibhai Desai", "gu"), ("Savitaben Rabari", "gu"), ("Mohan Lal", "hi"),
          ("Geeta Devi", "hi"), ("Bhikhabhai Chaudhari", "gu"), ("Sunita Yadav", "hi"), ("Dahyabhai Parmar", "gu"),
@@ -35,13 +34,16 @@ def seed(db_url: str) -> dict[str, str]:
         if db.scalar(select(Union).where(Union.code == "DEMO-UNION")):
             raise SystemExit("Demo data already present; delete the dev DB to reseed.")
         union = Union(code="DEMO-UNION", name="Demo District Milk Union")
-        db.add(union); db.flush()
+        db.add(union)
+        db.flush()
         socs = [Society(union_id=union.id, code=c, name=n) for c, n in
                 [("DCS-001", "Demo Village Dairy Cooperative"), ("DCS-002", "Other Village Dairy Cooperative")]]
-        db.add_all(socs); db.flush()
+        db.add_all(socs)
+        db.flush()
         for soc in socs:
             dev = Device(union_id=union.id, society_id=soc.id, label=f"AMCU tablet {soc.code}")
-            db.add(dev); db.flush()
+            db.add(dev)
+            db.flush()
             for i, (n, lang) in enumerate(NAMES, 1):
                 db.add(Farmer(union_id=union.id, society_id=soc.id, code=f"{i:03d}", name=n, language=lang,
                               phone=f"+91900000{i:04d}", notify_consent=(i % 2 == 0)))

@@ -8,16 +8,27 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse
-from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import hashing, receipts, services
-from .models import (Alert, AlertEvent, AuditLog, CollectionRecord, Device, Farmer, LabResult, Notification,
-                     RapidTest, Sample, Society, utcnow)
+from .models import (
+    Alert,
+    AlertEvent,
+    AuditLog,
+    CollectionRecord,
+    Device,
+    Farmer,
+    LabResult,
+    Notification,
+    RapidTest,
+    Sample,
+    Society,
+    utcnow,
+)
 from .schemas import ActionIn, Analyte, BatchIn, FarmerIn, LabResultIn, RapidResult, SampleIn
-from .security import (SOCIETY_ROLES, Principal, audit, current_principal, get_db, get_scoped, require, scoped)
+from .security import Principal, audit, current_principal, get_db, get_scoped, require, scoped
 
 router = APIRouter(prefix="/v1")
 

@@ -2,12 +2,11 @@ import io
 import uuid
 from datetime import date
 
-from sqlalchemy import text
-from sqlalchemy.orm import Session
-
-from conftest import T0, rec
+from conftest import rec
 from dcs_api import receipts
 from dcs_api.models import CollectionRecord
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 
 
 def post_batch(w, key, records):
@@ -52,7 +51,8 @@ def test_same_id_different_content_is_conflict_not_overwrite(world):
 
 
 def test_bad_rows_rejected_individually(world):
-    bad = rec(1); bad["fat_pct"] = 99
+    bad = rec(1)
+    bad["fat_pct"] = 99
     unknown = rec(2, farmer="999")
     out = post_batch(world, "sec1", [rec(0), bad, unknown, {"nonsense": True}])
     assert sorted(statuses(out)) == ["created", "rejected", "rejected", "rejected"]
@@ -194,10 +194,13 @@ def test_alert_workflow_and_audit(world):
         return c.post(url, headers=world.h(key), json={"action_id": str(uuid.uuid4()), "action": action, **kw})
 
     assert act("sec1", "resolve").status_code == 422  # needs a resolution
-    r = act("sec1", "acknowledge"); assert r.status_code == 200 and r.json()["status"] == "acknowledged"
+    r = act("sec1", "acknowledge")
+    assert r.status_code == 200 and r.json()["status"] == "acknowledged"
     assert act("sec1", "acknowledge").status_code == 409  # illegal repeat transition
-    r = act("sec1", "request_retest", note="retesting"); assert r.json()["status"] == "retest_pending"
-    r = act("sec1", "lab_sample_taken", sample_id="LAB-1"); assert r.json()["status"] == "lab_pending"
+    r = act("sec1", "request_retest", note="retesting")
+    assert r.json()["status"] == "retest_pending"
+    r = act("sec1", "lab_sample_taken", sample_id="LAB-1")
+    assert r.json()["status"] == "lab_pending"
     assert r.json()["sample_id"] == "LAB-1"
     assert act("sec1", "reopen").status_code == 403  # only QA reopens
 
