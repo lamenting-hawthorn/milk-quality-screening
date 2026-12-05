@@ -40,3 +40,53 @@ export function proposalToForm(r: ExtractionResp): ScanForm {
   if (d && typeof d.value === "string") out.slipDate = d.value;
   return out;
 }
+
+export type SaveCheck = "ok" | "unchecked" | "range";
+
+/**
+ * The gate between "values proposed from a photo" and "a saved record".
+ *
+ * Every field that was flagged (not clean, missing, unknown farmer) must be explicitly confirmed ("this value is correct")
+ * or edited, one by one. There is no "tap Save again" shortcut for these: `evaluate` returns "unchecked" for as long as
+ * any flagged field is pending. The plausibility warning (fat/SNF/CLR outside the normal range) is a separate, second
+ * kind of check: it asks for one deliberate second Save tap, and any edit asks again.
+ */
+export class ReviewGate {
+  private flagged = new Set<string>();
+  private rangeAsked = false;
+
+  /** A new proposal replaces everything that was pending. */
+  load(keys: Iterable<string>): void {
+    this.flagged = new Set(keys);
+    this.rangeAsked = false;
+  }
+  isFlagged(key: string): boolean {
+    return this.flagged.has(key);
+  }
+  /** Pending (flagged and not yet confirmed or edited) keys, in the order given by `order` when supplied. */
+  pending(order: readonly string[] = []): string[] {
+    const keys = [...this.flagged];
+    return keys.sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99));
+  }
+  /** The person says "this value is correct". Returns true if the field was pending. */
+  confirm(key: string): boolean {
+    return this.flagged.delete(key);
+  }
+  /** Editing a field counts as having looked at it, and invalidates a previous plausibility confirmation. */
+  edit(key: string): void {
+    this.flagged.delete(key);
+    this.rangeAsked = false;
+  }
+  evaluate(outOfRange: boolean): SaveCheck {
+    if (this.flagged.size) return "unchecked";
+    if (outOfRange && !this.rangeAsked) {
+      this.rangeAsked = true;
+      return "range";
+    }
+    return "ok";
+  }
+  reset(): void {
+    this.flagged.clear();
+    this.rangeAsked = false;
+  }
+}

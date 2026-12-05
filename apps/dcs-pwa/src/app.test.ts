@@ -7,7 +7,7 @@ import { parseAmcuCsv } from "./csv";
 import * as db from "./db";
 import { localeKeys } from "./i18n";
 import { MAX_CHARS, renderReceipt } from "./receipt";
-import { proposalToForm, type ExtractionResp } from "./scan";
+import { proposalToForm, ReviewGate, type ExtractionResp } from "./scan";
 import { _resetSyncForTests, getStatus, requeueRecord, requeueRetryable, syncNow } from "./sync";
 import type { CollectionRec } from "./types";
 import { backoffMs, uuid } from "./util";
@@ -219,5 +219,48 @@ describe("scan slip: proposal to form", () => {
   });
   it("ignores an unknown shift value instead of guessing", () => {
     expect(proposalToForm(resp({ shift: f("X") })).shift).toBeNull();
+  });
+});
+
+describe("scan slip: per-field confirmation gate", () => {
+  it("blocks Save for as long as any flagged field is pending, however many times Save is tapped", () => {
+    const g = new ReviewGate();
+    g.load(["fat", "clr"]);
+    for (let i = 0; i < 5; i++) expect(g.evaluate(false)).toBe("unchecked"); // no second-tap shortcut
+    expect(g.pending(["code", "qty", "fat", "snf", "clr"])).toEqual(["fat", "clr"]);
+  });
+  it("needs each field confirmed or edited individually", () => {
+    const g = new ReviewGate();
+    g.load(["fat", "clr", "snf"]);
+    expect(g.confirm("fat")).toBe(true);
+    expect(g.evaluate(false)).toBe("unchecked");
+    g.edit("clr"); // typing a new value counts as having looked at it
+    expect(g.pending()).toEqual(["snf"]);
+    expect(g.confirm("qty")).toBe(false); // confirming an unflagged field does nothing
+    expect(g.evaluate(false)).toBe("unchecked");
+    g.confirm("snf");
+    expect(g.evaluate(false)).toBe("ok");
+  });
+  it("keeps the out-of-range warning separate: one deliberate second tap, and any edit asks again", () => {
+    const g = new ReviewGate();
+    g.load(["fat"]);
+    expect(g.evaluate(true)).toBe("unchecked"); // the unchecked warning comes first and does not use up the range ask
+    g.confirm("fat");
+    expect(g.evaluate(true)).toBe("range");
+    expect(g.evaluate(true)).toBe("ok");
+    g.edit("snf");
+    expect(g.evaluate(true)).toBe("range");
+    expect(g.evaluate(false)).toBe("ok");
+  });
+  it("a new proposal replaces pending state, and reset clears it after a save", () => {
+    const g = new ReviewGate();
+    g.load(["fat"]);
+    g.load(["code"]);
+    expect(g.pending()).toEqual(["code"]);
+    g.reset();
+    expect(g.evaluate(false)).toBe("ok");
+  });
+  it("has confirm-button and warning strings in every language", () => {
+    for (const k of ["scan.confirm", "scan.unchecked", "scan.done"]) expect(localeKeys("hi")).toContain(k);
   });
 });
