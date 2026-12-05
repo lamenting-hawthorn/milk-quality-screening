@@ -52,6 +52,9 @@ milk-quality-supabase = "supabase_pipeline:main"
 milk-quality-synthetic-data = "synthetic_data:main"
 milk-quality-demo = "demo:main"
 milk-quality-cases = "case_workflow:main"
+milk-quality-benchmark = "experiments.benchmark:main"
+milk-quality-retrospective = "experiments.retrospective:main"
+milk-quality-drift = "experiments.drift:main"
 
 [project.urls]
 Documentation = "https://github.com/lamenting-hawthorn/milk-quality-screening#readme"
@@ -60,6 +63,10 @@ Source = "https://github.com/lamenting-hawthorn/milk-quality-screening"
 
 [tool.setuptools]
 py-modules = ["pipeline", "build_report", "supabase_pipeline", "synthetic_data", "demo", "case_workflow"]
+packages = ["experiments"]
+
+[tool.setuptools.package-data]
+experiments = ["examples/*.csv"]
 
 [tool.pytest.ini_options]
 addopts = "-ra --strict-markers"
@@ -67,7 +74,7 @@ testpaths = ["tests"]
 
 [tool.coverage.run]
 branch = true
-source = ["pipeline", "build_report", "supabase_pipeline"]
+source = ["pipeline", "build_report", "supabase_pipeline", "experiments"]
 
 [tool.coverage.report]
 show_missing = true

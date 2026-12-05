@@ -128,6 +128,7 @@ See [SECURITY.md](SECURITY.md) for private vulnerability reporting and
 - [Architecture](docs/architecture.md) — components, data flow, boundaries, and deployment model
 - [Demo walkthrough](docs/demo.md) — deterministic synthetic scenario and generated artifacts
 - [Methodology](docs/methodology.md) — rules, baseline policy, intended use, and limitations
+- [Validation experiments](docs/experiments.md) — detection benchmark, lab-record retrospective, analyser drift
 - [Field-pilot guide](docs/field-pilot.md) — prospective validation and evidence requirements
 - [Hosted deployment boundary](docs/hosted-deployment.md) — multi-tenant security prerequisites
 - [Contributing](CONTRIBUTING.md) — contributor workflow and privacy requirements
