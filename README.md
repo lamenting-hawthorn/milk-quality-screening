@@ -110,6 +110,13 @@ farmer-screening-eval --out-dir eval/        # synthetic evaluation: CSV + markd
 farmer-screening-run collection.csv          # validate a CSV/Excel export and write alerts
 ```
 
+## Grounded reports (optional LLM)
+
+`milk-quality-report --bundle bundle.json --type monthly|case|farmer|manager --lang en|hi|gu --provider
+template|anthropic|openai-compatible` writes Markdown/PDF reports where every number is substituted from a
+code-built fact table and the model (optional) only writes prose that a validator checks. See
+[docs/reports.md](docs/reports.md) (including data residency for hosted vs local models).
+
 ## Capabilities
 
 - Parses two common Excel milk-collection report layouts into a canonical schema.

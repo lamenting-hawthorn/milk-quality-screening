@@ -481,11 +481,19 @@ def render_report_bundle(bundle, output_path=None):
 
 def main(argv=None):
     import argparse
+    import sys
+
+    args_in = list(sys.argv[1:] if argv is None else argv)
+    if any(a == "--type" or a.startswith(("--type=", "--bundle")) for a in args_in):
+        # Grounded LLM/template report writer (see docs/reports.md); the legacy positional form below is unchanged.
+        from reports.cli import main as reports_main
+
+        raise SystemExit(reports_main(args_in))
 
     parser = argparse.ArgumentParser(description="Render a milk quality screening PDF from an analysis bundle.")
     parser.add_argument("bundle_json", help="Path to a report bundle JSON file")
     parser.add_argument("--output", help="Output PDF path")
-    args = parser.parse_args(argv)
+    args = parser.parse_args(args_in)
 
     bundle = json.loads(Path(args.bundle_json).read_text())
     path = render_report_bundle(bundle, args.output)

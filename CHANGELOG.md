@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased - grounded report writer
+
+- **New `reports/` package and docs/reports.md.** Monthly union report, single-case summary, farmer notice (en/hi/gu) and
+  WhatsApp/SMS-length manager update (en/hi/gu), written as prose with `{{fact:ID}}` placeholders over a code-built fact
+  table (every number, date, count, ID with a source reference). A validator rejects typed digits, unknown or out-of-scope
+  fact IDs, accusatory language (configurable en/hi/gu blocklist, stricter for farmer text) and missing "screening signal,
+  not proof" caveats; one retry with feedback, then a deterministic template, so a report is always produced.
+- Providers: `template` (no model, default), `anthropic`, `openai-compatible` (vLLM/Ollama/local, defaults to a local
+  endpoint). SDKs are in the optional `[llm]` extra; keys come from environment variables. Data-residency notes in the docs.
+- Markdown and PDF output with an appendix of every fact used and its source ID. `milk-quality-report --bundle B --type
+  monthly|case|farmer|manager --lang en|hi|gu --provider ...` (the old positional form still works).
+- API: `POST /v1/reports/case` and `/v1/reports/monthly` (union_qa, tenant-scoped, audited; non-template providers must be
+  enabled with `DCS_REPORT_PROVIDERS`).
+- Hindi and Gujarati text is machine-generated and needs native-speaker review; reports in those languages say so.
+
 ## 0.3.1 - review fixes
 
 Fixes from an independent review of the v2 enterprise foundation branch. Methodology id unchanged.
