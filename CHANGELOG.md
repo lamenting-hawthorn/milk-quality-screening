@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased - decision layer (experiment M7)
+
+New package `decision_layer/`: a "System One" layer **above** the statistical engines. It answers typed questions about a case an
+engine has already flagged (`priority` 1-5, `next_action` re_test / lab_sample / monitor, `text_triage` for English / Hindi / Gujarati
+messages plus a `needs_human_followup` yes/no) and never replaces detection. Methodology ids are unchanged. See `docs/decision-layer.md`.
+
+- **Backends** behind one typed interface: `LayaBackend` (default model, on-premises, Laya 0.5.12 from PyPI, checkpoints
+  `convaiinnovations/laya` `typed-decisions` and `multilingual`; run for real on CPU here), `PplxDeciderBackend` (optional, CUDA, adapter
+  only, not run here), `JevBackend` (optional cloud API, off unless `DECISION_LAYER_ALLOW_CLOUD=1` and `TYPESAFE_API_KEY`; farmer data would leave
+  the union's servers, a DPDP concern) and `RuleBackend` (deterministic fallback, always available).
+- **Serialiser:** farmer alerts and society review cases become a compact identifier-free state (no names, phones, farmer codes, society
+  names or dates); references are keyed hashes. Free text is redacted of phone numbers, e-mails and long numbers (Hindi / Gujarati digits included).
+- **Safety policy in code:** the layer can only lower the engine's priority / action (by a capped amount, with enough confidence) or route to a human;
+  confidence below 0.60 escalates; PERSISTENT alerts have a floor; no reject or penalty action exists; every decision is written to a hash-chained
+  audit log (backend, model version, inputs hash, answers, probabilities, outcome).
+- **`decision-layer-eval` (M7):** compares each available backend with ranking by the engine's own score on synthetic farmer-level alerts (precision@k,
+  R-precision, average precision, ECE, Brier, escalation rate, latency, plus a 30-message multilingual triage smoke test). Synthetic ground truth cannot
+  validate real performance. First result: zero-shot Laya is not informative here (every case escalated); the rule backend is not better than the engine score either.
+- **API (`apps/api`):** `DCS_DECISION_BACKEND` (default `rule`; `laya`, `pplx`, `jev`, `off`) annotates new alerts in `details.decision_layer` and returns `decision`
+  on alerts; tenant scoping and the audit log are unchanged (the ingest audit row gains a summary); a backend failure falls back to rules and never fails ingest.
+- New optional extra `decision-layer` (`laya`). Core code needs only the existing dependencies.
+
 ## 0.3.1 - review fixes
 
 Fixes from an independent review of the v2 enterprise foundation branch. Methodology id unchanged.

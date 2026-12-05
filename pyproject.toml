@@ -41,6 +41,9 @@ reporting = [
 ml = [
   "scikit-learn>=1.4",
 ]
+decision-layer = [
+  "laya>=0.5",
+]
 dev = [
   "pytest>=8.0",
   "pytest-cov>=5.0",
@@ -60,6 +63,7 @@ milk-quality-retrospective = "experiments.retrospective:main"
 milk-quality-drift = "experiments.drift:main"
 farmer-screening-eval = "farmer_screening.evaluate:main"
 farmer-screening-run = "farmer_screening.cli:main"
+decision-layer-eval = "decision_layer.evaluate:main"
 
 [project.urls]
 Documentation = "https://github.com/lamenting-hawthorn/milk-quality-screening#readme"
@@ -68,7 +72,7 @@ Source = "https://github.com/lamenting-hawthorn/milk-quality-screening"
 
 [tool.setuptools]
 py-modules = ["pipeline", "build_report", "supabase_pipeline", "synthetic_data", "demo", "case_workflow"]
-packages = ["experiments", "farmer_screening"]
+packages = ["experiments", "farmer_screening", "decision_layer", "decision_layer.backends"]
 
 [tool.setuptools.package-data]
 experiments = ["examples/*.csv"]
@@ -81,7 +85,7 @@ norecursedirs = ["apps", ".venv", "node_modules", "build", "dist", "*.egg-info",
 
 [tool.coverage.run]
 branch = true
-source = ["pipeline", "build_report", "supabase_pipeline", "experiments", "farmer_screening"]
+source = ["pipeline", "build_report", "supabase_pipeline", "experiments", "farmer_screening", "decision_layer"]
 
 [tool.coverage.report]
 show_missing = true

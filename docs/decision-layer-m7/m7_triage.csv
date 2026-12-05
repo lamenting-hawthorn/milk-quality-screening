@@ -1,0 +1,9 @@
+backend,language,n,accuracy,escalation_rate,accuracy_when_not_escalated,ms_per_message
+rule,en,10,0.9,0.3,1.0,0.0
+rule,hi,10,1.0,0.2,1.0,0.0
+rule,gu,10,0.9,0.3,1.0,0.0
+rule,all,30,0.933,0.267,1.0,0.0
+laya,en,10,0.9,0.4,1.0,716.0
+laya,hi,10,0.7,0.3,0.857,716.0
+laya,gu,10,0.6,0.7,1.0,716.0
+laya,all,30,0.733,0.467,0.938,716.0

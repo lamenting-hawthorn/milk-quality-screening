@@ -110,6 +110,14 @@ farmer-screening-eval --out-dir eval/        # synthetic evaluation: CSV + markd
 farmer-screening-run collection.csv          # validate a CSV/Excel export and write alerts
 ```
 
+## Decision layer (experimental)
+
+`decision_layer` is an optional "System One" layer above the engines: given a case an engine has already flagged, it answers typed questions
+(priority 1-5, re-test / lab sample / monitor, and triage of English, Hindi and Gujarati messages) with probabilities and a confidence, using an
+on-premises Laya model by default, an optional GPU model, an optional cloud API (off by default, data would leave the union's servers) or a
+deterministic rule fallback. It can only lower or route to a human, never raise severity or penalise, and every decision is audited.
+See [docs/decision-layer.md](docs/decision-layer.md); `decision-layer-eval` runs experiment M7 on synthetic data.
+
 ## Capabilities
 
 - Parses two common Excel milk-collection report layouts into a canonical schema.

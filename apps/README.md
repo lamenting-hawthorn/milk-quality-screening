@@ -56,6 +56,14 @@ The Postgres path is configured but **not exercised by the tests** (they use SQL
 5. **Rapid test**: pick farmer, test, result, take a photo (phone camera). **Receipt** from any entry in en/hi/gu.
 6. **Today > Import AMCU CSV** with columns like `Member Code, Qty, Fat %, SNF %, CLR, Amount`.
 
+## Decision layer hook
+
+`DCS_DECISION_BACKEND` (`rule` default, `laya`, `pplx`, `jev`, `off`) annotates new alerts with a suggested priority and next action
+(`decision` on `GET /v1/alerts`), stored under `details.decision_layer`. It can only lower the scorer's suggestion or flag the alert for a human; the
+alert itself is unchanged. Set `DCS_DECISION_SALT` (stable pseudonymous references) and optionally `DCS_DECISION_AUDIT` (JSONL). Like the farmer
+adapter it imports the repository's package (`decision_layer`); the Docker image only contains `apps/`, so there the hook is disabled with a
+warning. See `../docs/decision-layer.md`.
+
 ## Architecture
 
 ```mermaid
