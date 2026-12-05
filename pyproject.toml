@@ -38,6 +38,9 @@ reporting = [
   "matplotlib>=3.8",
   "reportlab>=4.0",
 ]
+ml = [
+  "scikit-learn>=1.4",
+]
 dev = [
   "pytest>=8.0",
   "pytest-cov>=5.0",
@@ -55,6 +58,8 @@ milk-quality-cases = "case_workflow:main"
 milk-quality-benchmark = "experiments.benchmark:main"
 milk-quality-retrospective = "experiments.retrospective:main"
 milk-quality-drift = "experiments.drift:main"
+farmer-screening-eval = "farmer_screening.evaluate:main"
+farmer-screening-run = "farmer_screening.cli:main"
 
 [project.urls]
 Documentation = "https://github.com/lamenting-hawthorn/milk-quality-screening#readme"
@@ -63,7 +68,7 @@ Source = "https://github.com/lamenting-hawthorn/milk-quality-screening"
 
 [tool.setuptools]
 py-modules = ["pipeline", "build_report", "supabase_pipeline", "synthetic_data", "demo", "case_workflow"]
-packages = ["experiments"]
+packages = ["experiments", "farmer_screening"]
 
 [tool.setuptools.package-data]
 experiments = ["examples/*.csv"]
@@ -74,7 +79,7 @@ testpaths = ["tests"]
 
 [tool.coverage.run]
 branch = true
-source = ["pipeline", "build_report", "supabase_pipeline", "experiments"]
+source = ["pipeline", "build_report", "supabase_pipeline", "experiments", "farmer_screening"]
 
 [tool.coverage.report]
 show_missing = true
