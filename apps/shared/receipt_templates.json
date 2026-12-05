@@ -1,0 +1,21 @@
+{
+  "_comment": "Single source of truth for farmer receipt text, read by apps/api (Python) and apps/dcs-pwa (TypeScript). Hindi and Gujarati strings are MACHINE-GENERATED and NOT yet reviewed by native speakers.",
+  "max_chars": 160,
+  "languages": {
+    "en": {
+      "review_status": "source",
+      "shift": {"AM": "Morning", "PM": "Evening"},
+      "template": "{date} {shift}: {name}, Milk {qty} L, Fat {fat}%, SNF {snf}%, Amount Rs {amount}. Thank you."
+    },
+    "hi": {
+      "review_status": "machine_generated_needs_native_review",
+      "shift": {"AM": "सुबह", "PM": "शाम"},
+      "template": "{date} {shift}: {name}, दूध {qty} ली, फैट {fat}%, एसएनएफ {snf}%, राशि ₹{amount}। धन्यवाद।"
+    },
+    "gu": {
+      "review_status": "machine_generated_needs_native_review",
+      "shift": {"AM": "સવાર", "PM": "સાંજ"},
+      "template": "{date} {shift}: {name}, દૂધ {qty} લી, ફેટ {fat}%, એસએનએફ {snf}%, રકમ ₹{amount}. આભાર."
+    }
+  }
+}

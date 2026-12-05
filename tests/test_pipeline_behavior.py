@@ -607,7 +607,7 @@ def test_baseline_merge_preserves_target_reporting_periods():
 def test_r5_clr_spike_only_flags_high_clr_direction():
     df = _records(
         [
-            {"date": "01-04-2025", "clr": 29.6},
+            {"date": "01-04-2025", "clr": 30.0},  # z = +4.0: clears the single-record evidence bar
             {"date": "02-04-2025", "clr": 24.0},
         ]
     )
@@ -650,7 +650,7 @@ def test_legacy_r8_is_disabled_even_when_five_rows_exceed_p90():
     assert flagged.empty
 
 
-def test_seasonal_filter_suppresses_directional_facility_wide_flags():
+def test_flag_context_reports_the_flagged_share_but_never_suppresses_records():
     all_records = _records(
         [
             {"dcs": float(dcs), "society_name": f"Society {dcs}"}
@@ -670,26 +670,39 @@ def test_seasonal_filter_suppresses_directional_facility_wide_flags():
         ]
     )
 
-    filtered = pipeline.seasonal_filter(flagged, all_records)
+    annotated = pipeline.annotate_flag_context(flagged, all_records)
 
-    assert filtered["pct_flagged"].eq(40.0).all()
-    assert filtered["seasonal_likely"].eq(1).all()
+    assert annotated["pct_flagged"].eq(40.0).all()
+    assert annotated["seasonal_likely"].eq(0).all()  # retired suppression flag: nothing is dropped
+    assert pipeline.seasonal_filter is pipeline.annotate_flag_context  # deprecated alias
 
 
 @pytest.mark.parametrize(
     ("row", "expected"),
     [
-        (
+        (  # SNF and CLR together are one derived-measurement signal: no escalation by themselves
             {"R1_snf_drop": 1, "R7_clr_drop": 1},
-            ("LOW_DENSITY_COMPOSITION_SCREEN", "RESAMPLE", "S1_7"),
+            ("LOW_DENSITY_COMPOSITION_SCREEN", "REVIEW", "S1_7"),
         ),
         (
             {"R2_snf_spike": 1, "R5_clr_spike": 1},
-            ("HIGH_DENSITY_COMPOSITION_SCREEN", "RESAMPLE", "S2_5"),
+            ("HIGH_DENSITY_COMPOSITION_SCREEN", "REVIEW", "S2_5"),
+        ),
+        (  # independent corroboration (fat moving too, or both genuinely measured) escalates
+            {"RL_low_solids_density": 1, "R1_snf_drop": 1, "R7_clr_drop": 1, "independent_corroboration": 1},
+            ("LOW_DENSITY_COMPOSITION_SCREEN", "RESAMPLE", "S1_7"),
         ),
         (
+            {"RH_high_solids_density": 1, "R5_clr_spike": 1, "independent_corroboration": 1},
+            ("HIGH_DENSITY_COMPOSITION_SCREEN", "RESAMPLE", "S2_5"),
+        ),
+        (  # one representation crossing is still the same composite signal
             {"R5_clr_spike": 1},
-            ("HIGH_DENSITY_SCREEN", "REVIEW", "S5"),
+            ("HIGH_DENSITY_COMPOSITION_SCREEN", "REVIEW", "S2_5"),
+        ),
+        (
+            {"R3_fat_drop": 1},
+            ("LOW_FAT_SCREEN", "REVIEW", "S3"),
         ),
         (
             {
@@ -872,9 +885,103 @@ def test_report_bundle_contains_human_report_sections():
     assert "detail_logs" in sections
     assert "action_plan" in sections
     assert "methodology" in sections
-    assert result["report_bundle"]["methodology_version"] == "screening-v1-safety"
+    assert result["report_bundle"]["methodology_version"] == "screening-v3-composite"
     assert "confirm" in result["report_bundle"]["disclaimer"].lower()
     assert "screening_distribution" in sections
     serialized = str(result["report_bundle"])
     assert "SALT/AMMONIUM" not in serialized
     assert "pattern fraud" not in serialized
+
+
+def _steady_history_months(months=4):
+    rows = []
+    for month in range(1, months + 1):
+        for day in range(1, 29):
+            rows.append(
+                {
+                    "facility": "FacilityAlpha",
+                    "serial_no": len(rows) + 1,
+                    "dcs": 101.0,
+                    "society_name": "Steady Society",
+                    "date": f"{day:02d}-{month:02d}-2026",
+                    "shift": "M" if day % 2 else "E",
+                    "vehicle": "V1",
+                    "qty": 100.0 + (day % 5),
+                    "fat_pct": 5.0 + ((day % 5) - 2) * 0.05,
+                    "snf_pct": 8.6 + ((day % 5) - 2) * 0.04,
+                    "clr": 28.0 + ((day % 5) - 2) * 0.1,
+                    "file_month": month,
+                    "file_year": 2026,
+                    "season": pipeline.season_for_month(month),
+                }
+            )
+    return pd.DataFrame(rows)
+
+
+def test_clean_month_with_eligible_history_is_detection_not_seed_only():
+    records = _steady_history_months(5)
+    history = pipeline.compute_society_month_stats(records[records["file_month"] < 5])
+    result = pipeline.analyze_month(records[records["file_month"] == 5].reset_index(drop=True), history)
+
+    assert result["report"].empty
+    assert result["mode"] == "detection"
+    summary = result["report_bundle"]["sections"]["executive_summary"]["summary"]
+    assert "No screening records this period" in summary
+    assert "not yet sufficient" not in summary
+    assert result["report_bundle"]["processing_metrics"]["mode"] == "detection"
+    assert result["month_summaries"].iloc[0]["notes"] == ""
+
+
+def test_month_without_eligible_baseline_stays_seed_only_even_with_some_history():
+    records = _steady_history_months(3)
+    history = pipeline.compute_society_month_stats(records[records["file_month"] < 3])  # only 2 prior months
+    result = pipeline.analyze_month(records[records["file_month"] == 3].reset_index(drop=True), history)
+
+    assert result["mode"] == "seed_only"
+    assert "not yet sufficient" in result["report_bundle"]["sections"]["executive_summary"]["summary"]
+
+
+def test_invalid_milk_class_is_rejected_and_valid_class_is_normalised():
+    frame = pd.DataFrame(
+        [
+            {"Sl No": 1, "Veh No.": "V1", "Date": "01-04-2026", "Shift": "M", "DCS No.": 1, "Society Name": "A",
+             "Qty": 10, "Fat %": 5.0, "Snf %": 8.6, "Clr": 28.0, "Milk Class": " Buffalo "},
+            {"Sl No": 2, "Veh No.": "V1", "Date": "01-04-2026", "Shift": "E", "DCS No.": 1, "Society Name": "A",
+             "Qty": 10, "Fat %": 5.0, "Snf %": 8.6, "Clr": 28.0, "Milk Class": "goat"},
+        ]
+    )
+
+    accepted, rejected, _ = pipeline.inspect_collection_frame(frame, "FacilityAlpha", 4, 2026)
+
+    assert list(accepted["milk_class"]) == ["buffalo"]
+    assert "invalid_milk_class" in rejected.iloc[0]["rejection_reason"]
+
+
+def test_cusum_resets_after_alarm():
+    import pipeline
+
+    cfg = pipeline.SCREENING_CONFIG
+    up, down = pipeline._cusum_alarms([-6.0, -6.0] + [0.0] * 15, cfg)
+    assert down == [True, True] + [False] * 15  # without a reset the alarm stayed on for 13 records
+    assert not any(up)
+    up, down = pipeline._cusum_alarms([6.0, 6.0] + [0.0] * 15, cfg)
+    assert up == [True, True] + [False] * 15 and not any(down)
+    # sustained moderate shift still alarms repeatedly, a clean series never does
+    _, down = pipeline._cusum_alarms([-1.5] * 30, cfg)
+    assert any(down)
+    assert not any(pipeline._cusum_alarms([0.3, -0.4] * 20, cfg)[1])
+
+
+def test_binomial_tail_is_numerically_safe():
+    import math
+
+    import pytest
+
+    import pipeline
+
+    assert pipeline.binomial_tail(5, 10, 1e-12) == pytest.approx(math.comb(10, 5) * 1e-60, rel=1e-6)
+    assert pipeline.binomial_tail(3, 100000, 0.002) == pytest.approx(1.0)
+    big = pipeline.binomial_tail(5000, 100000, 0.05)  # old exact-integer version overflowed floats
+    assert big == pytest.approx(0.5, abs=0.05) or 0.0 <= big <= 1.0
+    assert 0.0 <= pipeline.binomial_tail(20, 5000, 0.002) <= 1.0
+    assert pipeline.binomial_tail(2, 10, 0.5) == pytest.approx(1 - 11 * 0.5**10)

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "milk-quality-screening"
-version = "0.1.0"
+version = "0.3.0"
 description = "Evidence-aware statistical screening for dairy collection data"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -38,6 +38,9 @@ reporting = [
   "matplotlib>=3.8",
   "reportlab>=4.0",
 ]
+ml = [
+  "scikit-learn>=1.4",
+]
 dev = [
   "pytest>=8.0",
   "pytest-cov>=5.0",
@@ -52,6 +55,11 @@ milk-quality-supabase = "supabase_pipeline:main"
 milk-quality-synthetic-data = "synthetic_data:main"
 milk-quality-demo = "demo:main"
 milk-quality-cases = "case_workflow:main"
+milk-quality-benchmark = "experiments.benchmark:main"
+milk-quality-retrospective = "experiments.retrospective:main"
+milk-quality-drift = "experiments.drift:main"
+farmer-screening-eval = "farmer_screening.evaluate:main"
+farmer-screening-run = "farmer_screening.cli:main"
 
 [project.urls]
 Documentation = "https://github.com/lamenting-hawthorn/milk-quality-screening#readme"
@@ -60,14 +68,20 @@ Source = "https://github.com/lamenting-hawthorn/milk-quality-screening"
 
 [tool.setuptools]
 py-modules = ["pipeline", "build_report", "supabase_pipeline", "synthetic_data", "demo", "case_workflow"]
+packages = ["experiments", "farmer_screening"]
+
+[tool.setuptools.package-data]
+experiments = ["examples/*.csv"]
 
 [tool.pytest.ini_options]
 addopts = "-ra --strict-markers"
 testpaths = ["tests"]
+# apps/ has its own dependencies and test commands (see apps/Makefile); never collect it from the repo root.
+norecursedirs = ["apps", ".venv", "node_modules", "build", "dist", "*.egg-info", ".git"]
 
 [tool.coverage.run]
 branch = true
-source = ["pipeline", "build_report", "supabase_pipeline"]
+source = ["pipeline", "build_report", "supabase_pipeline", "experiments", "farmer_screening"]
 
 [tool.coverage.report]
 show_missing = true

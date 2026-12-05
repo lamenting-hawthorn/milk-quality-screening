@@ -1,0 +1,18 @@
+# Keep build contexts small and free of local secrets/state.
+**/node_modules
+**/dist
+**/dev-dist
+**/.env
+**/.env.*
+**/*.db
+**/*.sqlite*
+**/dcs_media/
+**/.venv
+.venv
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.ruff_cache
+**/.mypy_cache
+**/.vitest
+**/coverage

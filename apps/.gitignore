@@ -1,0 +1,6 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+api/dcs_dev.db
+api/dcs_media/

@@ -6,6 +6,7 @@ local-data/
 *.xls
 *.xlsx
 *.csv
+!experiments/examples/*.csv
 *.db
 *.db-*
 *.pdf

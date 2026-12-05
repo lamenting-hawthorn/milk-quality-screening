@@ -11,8 +11,8 @@ ACCENT = "#c00000"
 DISCLAIMER = "Screening only: confirmatory testing is required. This report does not identify adulterants, intent, or fraud."
 
 SCREENING_EXPLANATIONS = {
-    "LOW_DENSITY_COMPOSITION_SCREEN": "SNF and CLR crossed their lower screening limits together. Review sampling and instrument conditions, then collect a controlled resample.",
-    "HIGH_DENSITY_COMPOSITION_SCREEN": "SNF and CLR crossed their upper screening limits together. The measurements cannot identify a cause; controlled resampling and a suitable laboratory panel are required.",
+    "LOW_DENSITY_COMPOSITION_SCREEN": "Solids/density (SNF and CLR, one piece of evidence) crossed its lower screening limit. Review sampling and instrument conditions, then collect a controlled resample.",
+    "HIGH_DENSITY_COMPOSITION_SCREEN": "Solids/density (SNF and CLR, one piece of evidence) crossed its upper screening limit. The measurements cannot identify a cause; controlled resampling and a suitable laboratory panel are required.",
     "LOW_DENSITY_SCREEN": "CLR crossed its lower screening limit. Verify temperature correction, calibration, sampling, and context.",
     "HIGH_DENSITY_SCREEN": "CLR crossed its upper screening limit. Verify calibration and collect a controlled resample before selecting further tests.",
     "LOW_FAT_SCREEN": "Fat crossed its society-specific lower screening limit. Repeat using a reference method and verify milk class and sampling.",
@@ -172,7 +172,7 @@ def render_report_bundle(bundle, output_path=None):
         ["Facilities", f"{metrics.get('facility_count', len(facilities)):,}"],
         ["Mode", metrics["mode"]],
         ["Initial screening signals", f"{audit['initial_flags']:,}"],
-        ["Shared-event filtered", f"{audit['seasonal_suppressed']:,}"],
+        ["Records suppressed by shared-event filter (retired)", f"{audit['seasonal_suppressed']:,}"],
         ["Final review candidates", f"{audit['final_flags']:,}"],
     ]
     table = Table(kpi_data, colWidths=[8 * cm, 5 * cm])
@@ -184,7 +184,7 @@ def render_report_bundle(bundle, output_path=None):
     ]))
     story.append(table)
     story.append(Spacer(1, 0.5 * cm))
-    story.append(Paragraph("<i>Methodology: per-society seasonal baselines · 7 screening rules · neutral screening categories · shared-event filter</i>", styles["small"]))
+    story.append(Paragraph("<i>Methodology: per-society seasonal baselines · composite solids rules + R3/R4/R6 · neutral screening categories · common-mode removal and route-cluster reporting</i>", styles["small"]))
     story.append(PageBreak())
 
     story.append(Paragraph("Table of Contents", styles["h1"]))
@@ -200,8 +200,10 @@ def render_report_bundle(bundle, output_path=None):
         "9. Methodology Summary",
         "10. Recommendations",
     ]
+    if bundle.get("shared_event_cases"):
+        toc.insert(6, "6A. Shared Patterns - Common-Mode, Facility and Route Review")
     if bundle["processing_metrics"]["mode"] != "detection":
-        toc.insert(6, "Calibration Watchlist")
+        toc.insert(7 if bundle.get("shared_event_cases") else 6, "Calibration Watchlist")
     for item in toc:
         story.append(Paragraph(item, styles["body"]))
     story.append(PageBreak())
@@ -235,7 +237,8 @@ def render_report_bundle(bundle, output_path=None):
     story.append(Paragraph("2. Audit Trail - Flag Pipeline Transparency", styles["h1"]))
     audit_rows = [
         ["Initial screening signals", f"{audit['initial_flags']:,}"],
-        ["Shared-event filtered", f"{audit['seasonal_suppressed']:,}"],
+        ["Records suppressed by shared-event filter (retired)", f"{audit['seasonal_suppressed']:,}"],
+        ["Shared-event review cases (facility/route)", f"{audit.get('shared_event_cases', 0):,}"],
         ["Final review candidates", f"{audit['final_flags']:,}"],
         ["Mode", bundle["processing_metrics"]["mode"]],
     ]
@@ -369,9 +372,38 @@ def render_report_bundle(bundle, output_path=None):
             seen += 1
             if seen >= 8:
                 break
+    elif bundle["processing_metrics"]["mode"] == "detection":
+        story.append(Paragraph("No screening records this period: no society produced a reportable signal against its eligible baseline.", styles["body"]))
     else:
         story.append(Paragraph("No reportable screening candidates are present in this month. Review the calibration watchlist instead.", styles["body"]))
     story.append(PageBreak())
+
+    shared_rows = bundle.get("shared_event_cases") or []
+    if shared_rows:
+        story.append(Paragraph("6A. Shared Patterns - Common-Mode, Facility and Route Review", styles["h1"]))
+        story.append(Paragraph(bundle["sections"]["shared_event_review"]["interpretation"], styles["body"]))
+        story.append(Spacer(1, 6))
+        small_p = styles["tiny"]
+        rows = [["Pattern", "Date", "Sh", "Dir", "Vehicle", "Societies", "% moving", "Priority", "Next step"]]
+        for row in shared_rows:
+            affected = row.get("societies_affected")
+            rows.append([
+                str(row.get("pattern_type") or row.get("case_scope", "")).replace("_", " ").title()[:16], row.get("screening_date", ""), row.get("shift", ""),
+                row.get("event_direction", ""), row.get("vehicle") or "-",
+                int(affected) if affected is not None else "",
+                f"{float(row.get('pct_flagged') or 0):.0f}%", row.get("priority", ""),
+                Paragraph(str(row.get("recommended_next_step", ""))[:260], small_p),
+            ])
+        table = Table(rows, colWidths=[2.2 * cm, 1.8 * cm, 0.7 * cm, 1.0 * cm, 1.3 * cm, 1.2 * cm, 1.2 * cm, 1.2 * cm, 6.2 * cm], repeatRows=1)
+        table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(BRAND)),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("GRID", (0, 0), (-1, -1), 0.2, colors.grey),
+            ("FONTSIZE", (0, 0), (-1, -1), 7.0),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ]))
+        story.append(table)
+        story.append(PageBreak())
 
     if bundle["processing_metrics"]["mode"] != "detection":
         story.append(Paragraph("7. Calibration Watchlist", styles["h1"]))

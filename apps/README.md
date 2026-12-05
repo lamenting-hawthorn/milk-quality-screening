@@ -1,0 +1,134 @@
+# DCS field software (scaffold)
+
+Field software for village dairy cooperative societies (DCS) taking part in milk-quality screening.
+A secretary records 100-400 farmers' collections in about two hours, twice a day, where power and
+internet are unreliable. The PWA works fully offline and syncs when it can; the cloud API stores
+records tamper-evidently and runs the screening scorer.
+
+> **Alerts are screening signals, not verdicts.** They prompt a re-test or lab sample. Nothing here
+> rejects milk or changes a farmer's payment automatically. See `../README.md` and `../docs/field-pilot.md`.
+
+This is a **working scaffold**: the demo path works end to end, production hardening is marked `TODO(prod)`.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `api/` | FastAPI + SQLAlchemy ingestion/review API (SQLite dev, Postgres-ready), pytest suite, `seed.py` |
+| `dcs-pwa/` | Offline-first PWA (plain TypeScript + Vite, no UI framework), vitest suite |
+| `shared/receipt_templates.json` | Single source of farmer-receipt text for API and PWA (en/hi/gu) |
+| `scripts/dev.sh`, `Makefile`, `docker-compose.yml` | Dev tooling |
+
+## Run locally
+
+Needs Python 3.11+ and Node 20+.
+
+```bash
+cd apps
+make dev        # creates .venv, installs, seeds demo data on first run, starts API :8000 + PWA :5173
+```
+
+Open http://localhost:5173. `make dev` seeds a synthetic demo union with two societies and writes
+`dcs-pwa/.env.local` with the DCS-001 secretary key, so the PWA connects immediately. The seed
+includes one deliberately deviating record today, so the Alerts tab has something to show.
+Other keys (QA, lab, DCS-002) are printed once by `make seed`; only their hashes are stored.
+
+Other targets: `make test`, `make build`, `make reset` (delete dev DB + photos).
+Interactive API docs: http://localhost:8000/docs.
+
+The demo API key in `dcs-pwa/.env.local` (`VITE_DEMO_API_KEY`) is read only by dev builds, and `npm run build`
+fails if it is set (env or any `.env*` file): delete `.env.local` before a production build. The API image runs as
+a non-root user, and `apps/.dockerignore` keeps `.env*`, databases, media and `node_modules` out of the build context.
+
+**Reverse proxy.** The API enforces a per-photo size cap but does not limit overall request body size. Put it behind
+a reverse proxy (nginx `client_max_body_size`, Caddy `request_body max_size`, or a cloud load balancer limit) sized
+a little above the photo cap (`max_photo_bytes`, 5 MiB) and the largest batch you accept, and rate-limit at the same layer. Photo responses
+carry `X-Content-Type-Options: nosniff`.
+
+Optional Postgres: `docker compose up --build` (see comments in `docker-compose.yml`).
+The Postgres path is configured but **not exercised by the tests** (they use SQLite).
+
+### Demo walk-through
+1. **Today > + Add**: type a farmer code (numeric keypad; Enter moves to next field), quantity, fat, SNF, CLR, save.
+2. Turn the network off (DevTools > Network > Offline): keep adding. The bar shows "Offline / N waiting to sync".
+3. Go back online: records sync (retry with backoff on failure) and the bar returns to "All synced".
+4. **Alerts**: fetch alerts, tap Seen / Re-test / Lab sample taken. Actions queue offline and sync later.
+5. **Rapid test**: pick farmer, test, result, take a photo (phone camera). **Receipt** from any entry in en/hi/gu.
+6. **Today > Import AMCU CSV** with columns like `Member Code, Qty, Fat %, SNF %, CLR, Amount`.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph Phone["DCS secretary phone / tablet (PWA)"]
+        UI["Screens: collection, rapid test,<br/>alerts, receipts"] --> IDB[("IndexedDB<br/>records, tests, alert actions,<br/>cached farmers + alerts")]
+        IDB --> Q["Sync engine<br/>pending -> synced/rejected<br/>retry + backoff"]
+        SW["Service worker<br/>app shell precache"] -.-> UI
+    end
+    AMCU["AMCU CSV export"] --> UI
+    Q -- "HTTPS + X-API-Key<br/>batch / multipart / actions" --> API
+    subgraph Cloud["Cloud"]
+        API["FastAPI<br/>auth + tenant scoping"] --> ING["Ingest service<br/>idempotent, hash chain"]
+        ING --> DB[("SQL DB<br/>SQLite dev / Postgres")]
+        ING --> SC{{"Scorer (pluggable)"}}
+        SC -->|"default stub: per-farmer deviation<br/>opt-in: farmer_screening adapter"| AL["Alerts"]
+        AL --> DB
+        API --> MEDIA[("Photo store (disk)")]
+        API --> AUD["Audit log"]
+        API --> NOTI["Notifier (stub, nothing sent)"]
+    end
+    QA["union_qa / lab users"] -- "review, lab results" --> API
+```
+
+### Key design points
+- **Offline-first:** IndexedDB is the source of truth until the server accepts an item. Every record has a
+  client UUID and a per-device sequence number. Retrying is always safe.
+- **Idempotent, late-sync tolerant ingest:** `POST /v1/collections/batch` processes records in device
+  sequence order, not arrival order. Same id + same content = `duplicate`; same id + different content =
+  `conflict` (never overwritten). Bad rows are rejected individually, not the whole batch.
+- **Tamper-evident chain:** each record stores `prev_hash` and `record_hash` (SHA-256 over canonical fields) chained
+  per device in acceptance order. `GET /v1/collections/verify-chain` recomputes it and flags mid-chain edits,
+  deletions and reordering, and reports gaps in the device's own sequence (= not yet synced). Limits: deleting the
+  *tail* of the chain is not detectable unless the head hash is anchored externally, and anyone with database
+  write access can recompute the whole chain, so it is evidence against accidental or casual changes, not against
+  a privileged attacker. It covers *post-ingest* changes only. Device signing and external anchoring are TODO.
+- **Multi-tenant:** union -> society. Every table carries `union_id`/`society_id`; all reads go through
+  `security.scoped()`. Society keys are pinned to their society, `union_qa`/`lab` to their union.
+  Reads of another tenant's ids return 404. A write that reuses another tenant's id is refused with a generic
+  `id_unavailable` (HTTP 409, or a `rejected` result inside a batch) that reveals nothing about what is stored.
+- **Roles:** `device`/`dcs_secretary` (society), `union_qa` (union-wide review, reopen), `lab` (post lab results).
+- **Alert workflow:** `open -> acknowledged -> retest_pending -> lab_pending -> resolved` (resolve needs a resolution;
+  only QA can reopen). Each action carries a client `action_id` (idempotent) and writes an audit row.
+- **Scorer plug-in point:** see `api/SCORER_INTERFACE.md`.
+
+### API summary (all under `/v1`, header `X-API-Key`)
+`GET /me`, `GET|POST /farmers` (create: `dcs_secretary`/`union_qa` only), `GET /device/seq` (highest accepted `device_seq` of the calling device; the PWA seeds its counter from it), `POST /collections/batch`, `GET /collections`, `GET /collections/verify-chain`,
+`GET /alerts`, `GET /alerts/{id}`, `POST /alerts/{id}/actions`, `POST /rapid-tests` (multipart, optional `photo`),
+`GET /rapid-tests`, `GET /rapid-tests/{id}/photo`, `POST|GET /samples`, `POST|GET /lab-results`,
+`GET /receipts`, `GET /receipts/{record_id}?lang=`, `POST /receipts/{record_id}/send` (stub), `GET /audit`.
+
+### Receipts
+`shared/receipt_templates.json` drives both sides; text is <= 160 characters in en/hi/gu (long names are shortened).
+Hindi/Gujarati SMS are Unicode, so a carrier splits them at 70 characters per segment (the API reports an estimate);
+WhatsApp is unaffected. **Hindi and Gujarati strings (receipts and `dcs-pwa/src/locales/{hi,gu}.json`) are
+machine-generated and flagged `machine_generated_needs_native_review`; they need review by native speakers before any pilot.**
+
+## What is real vs stubbed
+
+| Real, tested | Stub / not done |
+|---|---|
+| Ingest, idempotency, late sync, hash chain, tenant isolation, alert workflow, audit, rapid tests + photos, lab results, receipts | Notifier sends nothing (`notify.StubNotifier`, outbox row only) |
+| PWA offline queue, backoff sync, re-queue of `unknown_farmer` rejections after a farmer pull (and a manual "Send again" button), `device_seq` recovery, CSV import, i18n, precached shell (build verified) | Default scorer is a simple robust-z stub; `farmer_screening` is wired as an opt-in adapter (`DCS_SCORER=dcs_api.farmer_screening_adapter:build`, needs ~3 weeks of society history) but has no field calibration |
+| | PWA UI not yet exercised in a real browser/device in this scaffold (unit tests + build only) |
+| | Postgres path untested; schema "migrations" are a baseline `create_all` |
+
+## TODO(prod) hardening
+- **Auth:** replace static API keys with SSO/OIDC for QA/lab users and enrolled, rotatable, revocable device credentials; rate limiting; key storage on the phone (not plain IndexedDB).
+- **Data integrity:** device-side signing of records (the server chain cannot prove what happened before upload); anchor chain heads externally; hash-chain the audit log; WORM export.
+- **SMS/WhatsApp gateway:** DLT-registered templates, delivery receipts, retries, opt-out.
+- **DPDP:** real consent records (purpose, notice version, timestamp, withdrawal), data-principal rights flows, retention policy, encryption of phone numbers, breach process. `Farmer.notify_consent` is only a placeholder gate.
+- **Backups:** automated Postgres backups + PITR, tested restore, photo-store replication (use object storage, not local disk).
+- **Migrations:** move to Alembic; add Postgres to CI.
+- **Rates/payments:** amount is client-supplied and optional; add the union's rate chart and payment reconciliation.
+- **Offline alerts:** scoring happens server-side, so alerts only appear after sync; consider an on-device sanity check.
+- **Robustness:** isolate scorer exceptions per record; pagination on list endpoints; photo virus/EXIF scrubbing; AMCU vendor-specific CSV profiles; accessibility and field usability testing with secretaries.
