@@ -105,3 +105,19 @@ def test_real_data_needs_enough_history(tmp_path):
     write_workbooks([*data.history, data.target], tmp_path)
     with pytest.raises(ValueError, match="months before the target"):
         benchmark.run_benchmark(source_dir=tmp_path, seeds=1, levels=(0.1,), scenarios=("water",))
+
+
+def test_cluster_bootstrap_is_wider_than_record_level_wilson_when_clusters_differ():
+    import numpy as np
+
+    from experiments.benchmark import cluster_bootstrap_interval
+
+    # 20 clusters of 50 records: half detect everything, half nothing (extreme between-cluster variation)
+    events = np.array([50] * 10 + [0] * 10)
+    trials = np.full(20, 50)
+    lo, hi = cluster_bootstrap_interval(events, trials)
+    wlo, whi = wilson_interval(int(events.sum()), int(trials.sum()))
+    assert hi - lo > 3 * (whi - wlo)
+    assert lo < 0.5 < hi
+    assert cluster_bootstrap_interval(events, trials) == (lo, hi)  # deterministic
+    assert cluster_bootstrap_interval(np.array([3]), np.array([10])) == wilson_interval(3, 10)  # one cluster

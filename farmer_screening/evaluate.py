@@ -448,7 +448,7 @@ def write_markdown(path, table, soc, ablation, seeds, n_farmers, per_cell, cfg, 
         "- Precision depends on prevalence, which here is set by the generator (see `prevalence_fraud_day` in the CSV) and is a guess about real behaviour.\n"
         "- How badly the fixed-threshold rule performs depends on where honest farmers' composition sits relative to the minima - a generator assumption. `naive_matched` removes that dependence by equalising false-alarm burden.\n"
         "- The generator's honest farmers may vary less than real ones; real feed, health, mixing between farmers and analyser faults will add false alarms.\n"
-        "- Engine parameters were tuned on separate tuning seeds, then frozen for this evaluation; the tuning data share the generator's assumptions.\n"
+        "- Engine parameters were tuned on other seeds (not reproducible from this repository) and the tuning data share the generator's assumptions. The only comparator is a fixed-threshold rule: this shows the engine beats static limits on synthetic data, not that every component is necessary.\n"
         "- Alerts are prompts for a re-test or lab sample, never evidence of fraud and never grounds to reject milk.\n"
     )
     path.write_text("\n".join(L))
@@ -504,7 +504,7 @@ def main(argv=None):
     p.add_argument("--seeds", type=int, default=3, help="synthetic societies per scenario")
     p.add_argument("--farmers", type=int, default=200)
     p.add_argument("--episodes-per-cell", type=int, default=25)
-    p.add_argument("--base-seed", type=int, default=2026, help="evaluation seeds (tuning used a different range)")
+    p.add_argument("--base-seed", type=int, default=2026, help="evaluation seeds (earlier tuning used other seeds)")
     p.add_argument("--cap", type=int, default=5)
     p.add_argument("--mv", choices=["none", "mahalanobis", "iforest"], default="none")
     p.add_argument("--mv-ablation", action="store_true", help="also compare multivariate backends (slower)")

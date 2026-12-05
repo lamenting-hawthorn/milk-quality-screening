@@ -43,8 +43,9 @@ assert that truncating or rewriting the future leaves earlier scores unchanged.
    consecutive days, so a cheating farmer does not teach the baseline that
    diluted milk is normal.
 2. **Seasonal adjustment** has two parts: the decaying baseline follows the slow
-   Oct-Mar flush ramp, and the **society common mode** (median residual of all
-   other farmers on the same shift and day) is subtracted, which removes the
+   Oct-Mar flush ramp, and the **society common mode** (median residual of the
+   *other* established farmers on the same shift and day, leave-one-out: the scored farmer never contributes
+   to their own correction) is subtracted, which removes the
    remaining lag and any shared weather/feed/analyser movement. The common mode
    is the one same-day input; it uses other farmers' same-shift readings only.
 3. **Patterns and charts.** Two standardised patterns per farmer-day:
@@ -95,7 +96,14 @@ writes `per_cell_metrics.csv`, `report.md`, `evaluation.png` (and society and
 ablation CSVs). Each fraud type x level cell is a separate synthetic society with
 only that cell's episodes, 3 seeds x 25 episodes, 200 farmers, 244 days (1 Aug -
 31 Mar); the first 45 days contain no fraud. Engine parameters were tuned on
-other seeds, then frozen.
+other seeds, then frozen; there is no committed tuning script, so the tuning runs themselves are not
+reproducible from this repository (the evaluation seeds are).
+
+**What this comparison does and does not show.** The only comparator is a fixed-threshold rule (plain and
+false-alarm-matched). The results therefore show that the engine beats static limits on this synthetic data at
+equal false-alarm burden. They do not show that each component (seasonal adjustment, common mode, CUSUM, cold
+start, society check) is individually necessary: apart from the optional multivariate score below there is no
+component-wise ablation, and no stronger per-farmer comparator (for example a rolling z-score) is evaluated.
 
 Baselines: the same cap, fixed FSSAI-style minimum fat/SNF per milk type
 (cow 3.2/8.3, buffalo 6.0/9.0, mixed 4.5/8.5 - illustrative figures from a
@@ -107,19 +115,19 @@ anyway.
 
 | type | level | screening detection | screening precision | screening median TTD (d) | fixed thresholds, uncapped: detection (chance) | fixed thresholds, matched false-alarm: detection | matched precision |
 |---|---|---|---|---|---|---|---|
-| water | 3-6% | 72% | 21% | 3.0 | 76% (28%) | 12% | 3% |
-| water | 6-10% | 99% | 50% | 0.0 | 93% (28%) | 47% | 22% |
+| water | 3-6% | 72% | 22% | 3.0 | 76% (28%) | 12% | 3% |
+| water | 6-10% | 99% | 51% | 0.0 | 93% (28%) | 47% | 22% |
 | water | 10-15% | 100% | 57% | 0.0 | 100% (28%) | 92% | 42% |
-| water | 15-20% | 100% | 57% | 0.0 | 100% (28%) | 100% | 47% |
+| water | 15-20% | 100% | 58% | 0.0 | 100% (28%) | 100% | 47% |
 | water_solids | 3-6% | 7% | 2% | 5.0 | 45% (28%) | 3% | 1% |
-| water_solids | 6-10% | 25% | 6% | 4.0 | 48% (28%) | 3% | 2% |
-| water_solids | 10-15% | 81% | 21% | 3.0 | 57% (28%) | 13% | 5% |
-| water_solids | 15-20% | 99% | 39% | 1.0 | 65% (28%) | 28% | 12% |
+| water_solids | 6-10% | 21% | 6% | 4.0 | 48% (28%) | 3% | 2% |
+| water_solids | 10-15% | 80% | 21% | 3.0 | 57% (28%) | 13% | 5% |
+| water_solids | 15-20% | 96% | 39% | 1.0 | 65% (28%) | 28% | 12% |
 | skim | 10-20% | 89% | 33% | 1.0 | 40% (28%) | 20% | 8% |
 | skim | 20-30% | 100% | 55% | 0.0 | 80% (28%) | 60% | 27% |
 | skim | 30-40% | 100% | 57% | 0.0 | 92% (28%) | 92% | 43% |
 
-Clean society: screening raised 0.70 alerts per society per day (0.41% of
+Clean society: screening raised 0.69 alerts per society per day (0.40% of
 farmer-days); the uncapped fixed rule 9.8 per day (5.7%), because honest farmers
 sit close to the minima.
 
@@ -129,11 +137,11 @@ society per day and 52% precision; the fixed rule at matched false alarms 48%
 (precision 38%). On the 11,254 farmer-days inside the two society events, the
 fixed rule alerted 2,703 times uncapped, screening 56 times. The society check
 flagged 3/3 analyser offsets (every event day) and 2/3 weather/feed shifts
-(67% of event days), with about 11 false society flags in 208 event-free days
+(67% of event days), with about 9 false society flags in 208 event-free days
 per seed.
 
-Multivariate ablation (mixed scenario): none 78% detection / 0.43% false alarms;
-Mahalanobis 78% / 0.66%; Isolation Forest 78% / 0.63%.
+Multivariate ablation (mixed scenario): none 78% detection / 0.42% false alarms;
+Mahalanobis 78% / 0.65%; Isolation Forest 78% / 0.62%.
 
 ## Limitations
 

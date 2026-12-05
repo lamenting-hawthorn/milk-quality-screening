@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.3.1 - review fixes
+
+Fixes from an independent review of the v2 enterprise foundation branch. Methodology id unchanged.
+
+- **Farmer screening:** the society common mode is now leave-one-out (median of the *other* established farmers on
+  the shift), as the docs always said; the scored farmer no longer helps correct their own residual. The society-level
+  check still uses the full median. Evaluation tables in `docs/farmer-screening.md` re-run (3 seeds x 200 farmers):
+  detection moved by at most 4 points (water+solids 15-20%: 99% -> 96%; 6-10%: 25% -> 21%), clean false alarms 0.41% -> 0.40%.
+  The evaluation framing now says the only comparator is fixed thresholds (no component ablation, tuning not reproducible here).
+- **CUSUM resets after an alarm** (`pipeline._cusum_alarms`). Previously one big excursion kept the alarm on for ~13
+  later normal records. A sustained shift now re-alarms about every second record instead of continuously. Re-measured
+  (`tests/realistic_noise.py --seeds 10`, M1 `--seeds 10`): clean false alarms 0.013% (2 of 14,880), 10% water
+  100 / 98.3 / 94.6% (cow / mixed / buffalo); M1 98.3 / 98.8 / 95.8%, PASS.
+- `binomial_tail` computed in log space (no overflow for large n, accurate for tiny p); the thin-baseline bar uses
+  `config.single_record_z`; stale null-rate comment fixed (measured clean rate ~0.00013).
+- **PWA/API:** `unknown_farmer` rejections carry `retryable` and are re-queued after the next farmer-list pull (up to 5
+  automatic retries), plus a "Send again" button for rejected records. New `GET /v1/device/seq` returns the calling device's
+  highest accepted `device_seq`; the PWA seeds/raises its counter from it. `POST /v1/farmers` no longer accepts bare `device` keys
+  (the PWA never creates farmers). Photo responses send `X-Content-Type-Options: nosniff`.
+- **Build/deploy hardening:** `VITE_DEMO_API_KEY` is read only in dev builds and a production build fails if it is set;
+  `apps/.dockerignore`; API container runs as a non-root user; README notes a reverse-proxy body-size limit.
+- **Honest claims:** tamper-evidence wording (mid-chain edits, deletions and reordering; tail deletion needs external
+  anchoring; DB write access can recompute the chain); tenant-isolation wording; recurring-pattern binomial test documented
+  as anti-conservative (autocorrelation, shared baseline, no multiple-comparison correction).
+- **Benchmark:** intervals are now cluster bootstrap over (seed, society) instead of record-level Wilson, and the
+  "slightly optimistic" wording is replaced by an accurate caveat.
+
 ## 0.3.0 - methodology `screening-v3-composite`
 
 Acts on the v2 research review: SNF and CLR are one measurement, and the shared-event filter hid the patterns

@@ -36,6 +36,15 @@ Other keys (QA, lab, DCS-002) are printed once by `make seed`; only their hashes
 Other targets: `make test`, `make build`, `make reset` (delete dev DB + photos).
 Interactive API docs: http://localhost:8000/docs.
 
+The demo API key in `dcs-pwa/.env.local` (`VITE_DEMO_API_KEY`) is read only by dev builds, and `npm run build`
+fails if it is set (env or any `.env*` file): delete `.env.local` before a production build. The API image runs as
+a non-root user, and `apps/.dockerignore` keeps `.env*`, databases, media and `node_modules` out of the build context.
+
+**Reverse proxy.** The API enforces a per-photo size cap but does not limit overall request body size. Put it behind
+a reverse proxy (nginx `client_max_body_size`, Caddy `request_body max_size`, or a cloud load balancer limit) sized
+a little above the photo cap (`max_photo_bytes`, 5 MiB) and the largest batch you accept, and rate-limit at the same layer. Photo responses
+carry `X-Content-Type-Options: nosniff`.
+
 Optional Postgres: `docker compose up --build` (see comments in `docker-compose.yml`).
 The Postgres path is configured but **not exercised by the tests** (they use SQLite).
 
@@ -78,19 +87,22 @@ flowchart LR
   sequence order, not arrival order. Same id + same content = `duplicate`; same id + different content =
   `conflict` (never overwritten). Bad rows are rejected individually, not the whole batch.
 - **Tamper-evident chain:** each record stores `prev_hash` and `record_hash` (SHA-256 over canonical fields) chained
-  per device in acceptance order. `GET /v1/collections/verify-chain` recomputes it, flags edits, deletions and reordering,
-  and reports gaps in the device's own sequence (= not yet synced). This detects *post-ingest* changes only
-  (see TODOs for device signing).
+  per device in acceptance order. `GET /v1/collections/verify-chain` recomputes it and flags mid-chain edits,
+  deletions and reordering, and reports gaps in the device's own sequence (= not yet synced). Limits: deleting the
+  *tail* of the chain is not detectable unless the head hash is anchored externally, and anyone with database
+  write access can recompute the whole chain, so it is evidence against accidental or casual changes, not against
+  a privileged attacker. It covers *post-ingest* changes only. Device signing and external anchoring are TODO.
 - **Multi-tenant:** union -> society. Every table carries `union_id`/`society_id`; all reads go through
   `security.scoped()`. Society keys are pinned to their society, `union_qa`/`lab` to their union.
-  Cross-tenant ids return 404.
+  Reads of another tenant's ids return 404. A write that reuses another tenant's id is refused with a generic
+  `id_unavailable` (HTTP 409, or a `rejected` result inside a batch) that reveals nothing about what is stored.
 - **Roles:** `device`/`dcs_secretary` (society), `union_qa` (union-wide review, reopen), `lab` (post lab results).
 - **Alert workflow:** `open -> acknowledged -> retest_pending -> lab_pending -> resolved` (resolve needs a resolution;
   only QA can reopen). Each action carries a client `action_id` (idempotent) and writes an audit row.
 - **Scorer plug-in point:** see `api/SCORER_INTERFACE.md`.
 
 ### API summary (all under `/v1`, header `X-API-Key`)
-`GET /me`, `GET|POST /farmers`, `POST /collections/batch`, `GET /collections`, `GET /collections/verify-chain`,
+`GET /me`, `GET|POST /farmers` (create: `dcs_secretary`/`union_qa` only), `GET /device/seq` (highest accepted `device_seq` of the calling device; the PWA seeds its counter from it), `POST /collections/batch`, `GET /collections`, `GET /collections/verify-chain`,
 `GET /alerts`, `GET /alerts/{id}`, `POST /alerts/{id}/actions`, `POST /rapid-tests` (multipart, optional `photo`),
 `GET /rapid-tests`, `GET /rapid-tests/{id}/photo`, `POST|GET /samples`, `POST|GET /lab-results`,
 `GET /receipts`, `GET /receipts/{record_id}?lang=`, `POST /receipts/{record_id}/send` (stub), `GET /audit`.
@@ -106,7 +118,7 @@ machine-generated and flagged `machine_generated_needs_native_review`; they need
 | Real, tested | Stub / not done |
 |---|---|
 | Ingest, idempotency, late sync, hash chain, tenant isolation, alert workflow, audit, rapid tests + photos, lab results, receipts | Notifier sends nothing (`notify.StubNotifier`, outbox row only) |
-| PWA offline queue, backoff sync, CSV import, i18n, precached shell (build verified) | Default scorer is a simple robust-z stub; `farmer_screening` is wired as an opt-in adapter (`DCS_SCORER=dcs_api.farmer_screening_adapter:build`, needs ~3 weeks of society history) but has no field calibration |
+| PWA offline queue, backoff sync, re-queue of `unknown_farmer` rejections after a farmer pull (and a manual "Send again" button), `device_seq` recovery, CSV import, i18n, precached shell (build verified) | Default scorer is a simple robust-z stub; `farmer_screening` is wired as an opt-in adapter (`DCS_SCORER=dcs_api.farmer_screening_adapter:build`, needs ~3 weeks of society history) but has no field calibration |
 | | PWA UI not yet exercised in a real browser/device in this scaffold (unit tests + build only) |
 | | Postgres path untested; schema "migrations" are a baseline `create_all` |
 

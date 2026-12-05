@@ -40,10 +40,19 @@ Milk class for real data comes from `--class-map` (CSV columns `dcs,class`), oth
 from baseline fat and CLR by nearest class centroid. Only societies with prior-month history are injected.
 
 Outputs in `--output-dir`: `benchmark_results.csv` (long form: `kind` = detection or false_alarm, scenario,
-level, class, n, events, rate, Wilson 95% `ci_low`/`ci_high`), `benchmark_summary.md`,
+level, class, n, events, rate, 95% cluster-bootstrap `ci_low`/`ci_high`), `benchmark_summary.md`,
 `benchmark_detection.png`. The pass mark is printed: at least 90% detection of 10% water in every class
 with at most 1% false alarms on clean records (`--fail-on-miss` turns a miss into exit code 1). A full 20-seed
 synthetic run takes a few minutes.
+
+**About the intervals.** Records inside one (seed, society) share a baseline and a society-month, so they are
+not independent trials; the effective sample size is closer to seeds x societies than to the number of
+injected records. The reported intervals are therefore percentile bootstrap intervals that resample whole
+(seed, society) clusters (2,000 resamples, fixed RNG seed). A record-level Wilson interval would be too narrow
+and is not reported (the in-memory tables keep it as `wilson_low`/`wilson_high` for comparison). With few
+seeds the cluster count is small, so the intervals are themselves rough: use many seeds.
+In the default synthetic run only 3 records per society are injected per cell, so the clusters are small and
+the bootstrap intervals come out close to the Wilson ones; the difference grows with `--per-society` and on real data.
 
 ## M2 - retrospective check against plant lab records (`milk-quality-retrospective`)
 

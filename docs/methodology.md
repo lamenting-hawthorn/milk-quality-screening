@@ -157,7 +157,7 @@ month, 10 seeds. Water dilution is injected into 3 random records per society.
 | 5% water detected: cow / mixed / buffalo | 29.6 / 9.2 / 9.6% | 23.8 / 10.4 / 8.8% | 15.4 / 5.8 / 1.7% |
 | 15% water detected: cow / mixed / buffalo | 100 / 99.6 / 51.7% | 100 / 100 / 100% | 100 / 100 / 100% |
 | Balanced adulteration, 10%: cow / mixed / buffalo | 17.5 / 21.2 / 25.4% | 7.1 / 8.8 / 17.9% | 2.5 / 2.1 / 5.4% |
-| Balanced adulteration, 15%: cow / mixed / buffalo | n/a | 27.5 / 50.4 / 75.8% | 11.2 / 32.5 / 62.5% |
+| Balanced adulteration, 15%: cow / mixed / buffalo | n/a | 27.5 / 50.4 / 75.8% | 10.8 / 31.2 / 62.5% |
 
 The M1 benchmark (`milk-quality-benchmark --output-dir /tmp/m1 --seeds 10`, 240 injected records
 per class per cell, pass mark: at least 90% detection of 10% water in every class and at most 1% false
@@ -206,11 +206,24 @@ count is improbable under chance. For each society and category with at least tw
 signals, a one-sided binomial test compares the signal count with the number of
 records the society submitted that period, using the expected per-record
 false-alarm rate (`expected_false_alarm_rate`, default 0.002; the measured clean
-rate is about 0.0003) and `recurring_alpha` = 0.01. The p-value is reported as
+rate is about 0.00013) and `recurring_alpha` = 0.01. The p-value is reported as
 `chance_probability`. For a society with about 60 records a month, two signals
 pass and one does not; for a society with 2,000 records two signals do not.
 Called without the period's records, the function falls back to a bare count of
 two (legacy behaviour).
+
+**Statistical caveats.** The binomial test assumes the records are independent
+trials with a common per-record rate. They are not: consecutive records from a
+society are autocorrelated, and they share one baseline, so one baseline error or
+one genuine shift produces correlated signals. Both make the test
+anti-conservative (p-values too small, more indicators than `recurring_alpha`
+suggests). There is also no multiple-comparison correction across the
+society x category groups tested in a period. The `expected_false_alarm_rate` of
+0.002 is deliberately set above the measured clean rate (about 0.00013) as a
+safety margin, not as a correction for either problem: it is a conservative
+guess that happens to absorb some of the excess, not a calibrated adjustment.
+Treat the indicator as a prioritisation aid, and do not read `chance_probability`
+as a literal probability.
 
 The indicator is a starting point for operational follow-up: review source
 integrity, verify the collection process, and collect a controlled resample.

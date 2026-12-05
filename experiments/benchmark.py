@@ -144,8 +144,8 @@ def evaluate_seed(
     clean_hits = reportable_keys(analyze(target, history_stats))
     clean_flag = np.array([k in clean_hits for k in keyed])
     clean_rows = [
-        {"seed": seed, "class": cls, "records": int((target_class == cls).sum()), "flagged": int(clean_flag[(target_class == cls).to_numpy()].sum())}
-        for cls in sorted(target_class.unique())
+        {"seed": seed, "dcs": int(dcs), "class": str(target_class.loc[idx[0]]), "records": len(idx), "flagged": int(clean_flag[idx].sum())}
+        for dcs, idx in ((d, g.index.to_numpy()) for d, g in target.groupby(target["dcs"].astype(int)))
     ]
 
     rng = np.random.default_rng(seed)
@@ -158,24 +158,51 @@ def evaluate_seed(
                 picks.extend(rng.choice(group.index.to_numpy(), size=n, replace=False).tolist())
             mutated = adulterate(target, picks, scenario, level)
             hits = reportable_keys(analyze(mutated, history_stats))
-            counts: dict[str, list[int]] = {}
+            counts: dict[int, list] = {}
             for i in picks:
-                cls = str(target_class.iloc[i])
-                tally = counts.setdefault(cls, [0, 0])
-                tally[0] += 1
-                tally[1] += int(keyed[i] in hits)
-            for cls, (injected, detected) in sorted(counts.items()):
+                society = int(target["dcs"].iloc[i])
+                tally = counts.setdefault(society, [str(target_class.iloc[i]), 0, 0])
+                tally[1] += 1
+                tally[2] += int(keyed[i] in hits)
+            for society, (cls, injected, detected) in sorted(counts.items()):
                 detection_rows.append(
-                    {"seed": seed, "scenario": scenario, "level": level, "class": cls, "injected": injected, "detected": detected}
+                    {"seed": seed, "dcs": society, "scenario": scenario, "level": level, "class": cls,
+                     "injected": injected, "detected": detected}
                 )
     return SeedOutcome(detection=detection_rows, clean=clean_rows)
 
 
-def aggregate(outcomes: Sequence[SeedOutcome]) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Pool seeds into detection and false-alarm tables with Wilson 95% intervals.
+BOOTSTRAP_RESAMPLES = 2000
 
-    Intervals treat pooled records as independent Bernoulli trials; records from one seed
-    share a baseline, so they are slightly optimistic. Use many seeds.
+
+def cluster_bootstrap_interval(
+    events: np.ndarray, trials: np.ndarray, resamples: int = BOOTSTRAP_RESAMPLES, seed: int = 0
+) -> tuple[float, float]:
+    """95% percentile interval for sum(events)/sum(trials), resampling whole clusters.
+
+    A cluster is one (seed, society): its records share a baseline, so they are not independent.
+    Falls back to the Wilson interval when there are fewer than two clusters.
+    """
+    events, trials = np.asarray(events, dtype=float), np.asarray(trials, dtype=float)
+    n = len(events)
+    if n < 2 or trials.sum() == 0:
+        return wilson_interval(int(events.sum()), int(trials.sum()))
+    rng = np.random.default_rng(seed)
+    idx = rng.integers(0, n, size=(resamples, n))
+    t = trials[idx].sum(axis=1)
+    rates = np.where(t > 0, events[idx].sum(axis=1) / np.where(t > 0, t, 1), np.nan)
+    lo, hi = np.nanpercentile(rates, [2.5, 97.5])
+    return float(lo), float(hi)
+
+
+def aggregate(outcomes: Sequence[SeedOutcome]) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Pool seeds into detection and false-alarm tables with 95% cluster-bootstrap intervals.
+
+    Records within one (seed, society) share a baseline (and a society-month), so they are far from
+    independent: the effective sample size is closer to seeds x societies than to the number of records.
+    ``ci_low``/``ci_high`` therefore come from a bootstrap that resamples whole (seed, society) clusters.
+    The record-level Wilson interval (which treats every record as an independent trial and is too
+    narrow here) is kept as ``wilson_low``/``wilson_high`` for comparison only.
     """
     det = pd.DataFrame([r for o in outcomes for r in o.detection])
     cln = pd.DataFrame([r for o in outcomes for r in o.clean])
@@ -183,15 +210,21 @@ def aggregate(outcomes: Sequence[SeedOutcome]) -> tuple[pd.DataFrame, pd.DataFra
     if len(det):
         grouped = det.groupby(["scenario", "level", "class"], sort=False)[["injected", "detected"]].sum().reset_index()
         for rec in grouped.to_dict("records"):
-            lo, hi = wilson_interval(int(rec["detected"]), int(rec["injected"]))
-            det_rows.append({**rec, "rate": rec["detected"] / rec["injected"], "ci_low": lo, "ci_high": hi})
+            wlo, whi = wilson_interval(int(rec["detected"]), int(rec["injected"]))
+            cells = det[(det["scenario"] == rec["scenario"]) & (det["level"] == rec["level"]) & (det["class"] == rec["class"])]
+            lo, hi = cluster_bootstrap_interval(cells["detected"].to_numpy(), cells["injected"].to_numpy())
+            det_rows.append({**rec, "rate": rec["detected"] / rec["injected"], "ci_low": lo, "ci_high": hi,
+                             "wilson_low": wlo, "wilson_high": whi, "clusters": len(cells)})
     fa_rows = []
     if len(cln):
         grouped = cln.groupby("class")[["records", "flagged"]].sum().reset_index()
         total = {"class": "all", "records": int(grouped["records"].sum()), "flagged": int(grouped["flagged"].sum())}
         for rec in [*grouped.to_dict("records"), total]:
-            lo, hi = wilson_interval(int(rec["flagged"]), int(rec["records"]))
-            fa_rows.append({**rec, "rate": rec["flagged"] / rec["records"] if rec["records"] else float("nan"), "ci_low": lo, "ci_high": hi})
+            wlo, whi = wilson_interval(int(rec["flagged"]), int(rec["records"]))
+            cells = cln if rec["class"] == "all" else cln[cln["class"] == rec["class"]]
+            lo, hi = cluster_bootstrap_interval(cells["flagged"].to_numpy(), cells["records"].to_numpy())
+            fa_rows.append({**rec, "rate": rec["flagged"] / rec["records"] if rec["records"] else float("nan"),
+                            "ci_low": lo, "ci_high": hi, "wilson_low": wlo, "wilson_high": whi, "clusters": len(cells)})
     return pd.DataFrame(det_rows), pd.DataFrame(fa_rows)
 
 
@@ -247,7 +280,7 @@ def render_markdown(
         ok = "ok" if verdict["false_alarm_ok"] else "ABOVE TARGET"
         lines.append(f"- False alarms on clean records: {verdict['false_alarm_rate']:.2%} ({ok})")
         lines += ["", f"**Overall: {'PASS' if verdict['passed'] else 'FAIL'}**"]
-    lines += ["", "## Detection rate (95% Wilson interval)", ""]
+    lines += ["", "## Detection rate (95% cluster-bootstrap interval over seed x society)", ""]
     classes = sorted(detection["class"].unique())
     for scenario in SCENARIOS:
         sub = detection[detection["scenario"] == scenario]
@@ -269,7 +302,7 @@ def render_markdown(
         "## Caveats",
         "",
         "- Injection is an idealised model of adulteration; real adulteration is messier.",
-        "- Pooled intervals treat records as independent; records within a seed share a baseline.",
+        "- Intervals are 95% cluster-bootstrap intervals over (seed, society): records within a society-month share a baseline, so the effective sample size is closer to seeds x societies than to the number of records. Record-level Wilson intervals would be too narrow.",
         "- Only societies with prior-month history are injected; the engine cannot screen others.",
         "- A signal is a prompt for confirmatory testing, not evidence of a specific adulterant.",
     ]

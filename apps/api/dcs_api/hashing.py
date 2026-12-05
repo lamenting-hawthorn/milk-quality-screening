@@ -2,11 +2,15 @@
 
 record_hash = SHA256(prev_hash | canonical_json(fields))
 
-The chain is built by the server in order of acceptance (chain_index). It makes
-*post-ingest* edits, deletions and re-ordering detectable by verify_chain().
-It does NOT prove the device did not alter data before upload.
-TODO(prod): device-side signing (per-device keypair) and periodic anchoring of the
-chain head to an external timestamp/WORM store."""
+The chain is built by the server in order of acceptance (chain_index). verify_chain() detects
+*post-ingest* mid-chain edits, deletions and re-ordering. Its limits:
+  - deleting the tail of the chain (the newest records) is NOT detectable unless the head hash is
+    anchored somewhere the database owner cannot rewrite;
+  - anyone with database write access can recompute every hash after an edit, so this is not
+    protection against a privileged attacker;
+  - it does not prove the device did not alter data before upload.
+TODO(prod): device-side signing (per-device keypair) and periodic anchoring of the chain head to an
+external timestamp/WORM store."""
 from __future__ import annotations
 
 import hashlib
