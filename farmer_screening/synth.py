@@ -124,9 +124,9 @@ def generate(config: SynthConfig | None = None) -> SynthData:
 
     # --- farmer signatures -------------------------------------------------
     mtype = rng.choice(3, size=F, p=np.array(cfg.milk_type_mix) / sum(cfg.milk_type_mix))  # 0 cow 1 buf 2 mixed
-    fat_mu = np.array([4.1, 6.9, 5.4])[mtype]
+    fat_mu = np.array([4.1, 7.1, 5.5])[mtype]
     fat_sd = np.array([0.35, 0.60, 0.50])[mtype]
-    snf_mu = np.array([8.45, 9.25, 8.85])[mtype]
+    snf_mu = np.array([8.6, 9.35, 8.95])[mtype]
     snf_sd = np.array([0.17, 0.20, 0.20])[mtype]
     fat_base = np.clip(rng.normal(fat_mu, fat_sd), fat_mu * 0.78, fat_mu * 1.25)
     snf_base = np.clip(rng.normal(snf_mu, snf_sd), snf_mu - 0.45, snf_mu + 0.45)

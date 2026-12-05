@@ -43,7 +43,7 @@ def test_cli_quick_smoke(tmp_path, monkeypatch):
     rc = ev.main(["--out-dir", str(tmp_path), "--seeds", "1", "--farmers", "50", "--episodes-per-cell", "4"])
     assert rc == 0
     table = pd.read_csv(tmp_path / "per_cell_metrics.csv")
-    assert {"screening", "naive_uncapped", "naive_capped"} == set(table["method"])
+    assert {"screening", "naive_uncapped", "naive_capped", "naive_matched"} == set(table["method"])
     assert {
         "detection_rate",
         "alerts_per_society_day",

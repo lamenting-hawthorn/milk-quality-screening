@@ -143,3 +143,28 @@ def test_missing_clr_is_estimated_not_dropped():
     rec["clr"] = np.nan
     res = ScreeningEngine().run(rec)
     assert len(res.farmer_days) > 1000
+
+
+def test_society_check_rarely_fires_on_a_clean_society():
+    res = run(small(n_farmers=100, n_days=140))
+    ready = res.society_days[res.society_days["ready"]]
+    assert len(ready) > 80 and ready["society_shift"].mean() < 0.10
+
+
+def test_run_cli_writes_alerts_and_rejections(tmp_path):
+    from farmer_screening.cli import main
+
+    d = small(n_farmers=60, episodes=(EpisodeSpec("water", 5, 0.15, 0.2),))
+    rec = d.screening_input()
+    rec["date"] = rec["date"].dt.strftime("%d-%m-%Y")
+    bad = rec.iloc[[0]].copy()
+    bad["fat_pct"] = 99.0
+    src = tmp_path / "in.csv"
+    pd.concat([rec, bad]).to_csv(src, index=False)
+    out = tmp_path / "out"
+    assert main([str(src), "--out-dir", str(out)]) == 0
+    rejected = pd.read_csv(out / "rejected_rows.csv")
+    assert len(rejected) == 1 and "fat_pct outside plausible range" in rejected["rejection_reasons"].iloc[0]
+    alerts = pd.read_csv(out / "alerts.csv")
+    assert len(alerts) > 0 and set(alerts["action"]) <= {"re-test", "send lab sample"}
+    assert main([str(tmp_path / "missing.json")]) == 2

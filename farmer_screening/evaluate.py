@@ -17,13 +17,14 @@ import argparse
 import math
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 from farmer_screening.engine import EngineConfig, ScreeningEngine
-from farmer_screening.naive import FSSAI_STYLE_MINIMA, naive_alerts
+from farmer_screening.naive import FSSAI_STYLE_MINIMA, naive_alerts, naive_scores, relaxed_minima
 from farmer_screening.schema import DISCLAIMER, METHODOLOGY_VERSION
 from farmer_screening.synth import (
     FRAUD_KINDS,
@@ -36,7 +37,7 @@ from farmer_screening.synth import (
 )
 
 KEYS = ["society_id", "farmer_id", "date"]
-METHODS = ("screening", "naive_uncapped", "naive_capped")
+METHODS = ("screening", "naive_uncapped", "naive_capped", "naive_matched")
 ROW_CAP = 5
 
 
@@ -101,10 +102,10 @@ def score_method(
         out["fraud_days_alerted"] / out["fraud_farmer_days"] if out["fraud_farmer_days"] else float("nan")
     )
     ttds, detected = [], 0
-    first = a[a["window_episode"] >= 0].groupby("window_episode")
-    first_dates = (
-        first.apply(lambda g: g["date"].min(), include_groups=False) if n_alerts else pd.Series(dtype="datetime64[ns]")
-    )
+    first_dates = {}
+    if n_alerts:
+        in_ep = a[a["window_episode"] >= 0]
+        first_dates = in_ep.groupby("window_episode")["date"].min().to_dict()
     for row in ep.itertuples():
         d = first_dates.get(row.episode_id, pd.NaT)
         if pd.notna(d):
@@ -117,31 +118,64 @@ def score_method(
     out["detection_ci_lo"], out["detection_ci_hi"] = lo, hi
     out["median_ttd_days"] = float(np.median(ttds)) if ttds else float("nan")
     out["mean_ttd_days"] = float(np.mean(ttds)) if ttds else float("nan")
+    # Chance-level control: does the method also "detect" the same farmer in an equally long
+    # clean window just before the episode? (chronic low-composition farmers trigger fixed thresholds)
+    ctrl_n = ctrl_hit = 0
+    if len(ep) and n_alerts:
+        alerted = a.groupby("farmer_id")["date"].apply(set).to_dict()
+        for row in ep.itertuples():
+            length = (row.end_date - row.start_date).days + 1
+            w_start = row.start_date - pd.Timedelta(days=length + 1)
+            w_end = row.start_date - pd.Timedelta(days=1)
+            if w_start < eval_start:
+                continue
+            others = ep[(ep["farmer_id"] == row.farmer_id) & (ep["episode_id"] != row.episode_id)]
+            if ((others["start_date"] <= w_end) & (others["end_date"] >= w_start)).any():
+                continue
+            ctrl_n += 1
+            days = set(pd.date_range(w_start, w_end))
+            ctrl_hit += bool(alerted.get(row.farmer_id, set()) & days)
+    elif len(ep):
+        ctrl_n = int(
+            (
+                (ep["start_date"] - pd.to_timedelta((ep["end_date"] - ep["start_date"]).dt.days + 2, unit="D"))
+                >= eval_start
+            ).sum()
+        )
+    out["control_windows"], out["control_hits"] = ctrl_n, ctrl_hit
+    out["_ttds"] = ttds
+    out["_days"] = n_days
     return out
 
 
-def run_one(data, engine_cfg: EngineConfig, eval_offset: int | None = None):
-    """Run screening and both naive variants on one generated society."""
+def _method_alerts(records, result, naive_delta):
+    return {
+        "screening": result.alerts,
+        "naive_uncapped": naive_alerts(records, cap=None),
+        "naive_capped": naive_alerts(records, cap=ROW_CAP),
+        "naive_matched": naive_alerts(records, cap=ROW_CAP, minima=relaxed_minima(naive_delta)),
+    }
+
+
+def run_one(data, engine_cfg: EngineConfig, naive_delta: float = 0.0):
+    """Run screening and the fixed-threshold variants on one generated society."""
     cfg = data.config
     records = data.screening_input()
     result = ScreeningEngine(engine_cfg).run(records)
     truth = farmer_day_truth(data)
-    eval_start = pd.Timestamp(cfg.start) + pd.Timedelta(days=cfg.warmup_days if eval_offset is None else eval_offset)
+    eval_start = pd.Timestamp(cfg.start) + pd.Timedelta(days=cfg.warmup_days)
     n_days = int(truth[truth["date"] >= eval_start]["date"].nunique())
-    alerts = {
-        "screening": result.alerts,
-        "naive_uncapped": naive_alerts(records, cap=None),
-        "naive_capped": naive_alerts(records, cap=ROW_CAP),
-    }
+    alerts = _method_alerts(records, result, naive_delta)
     metrics = {m: score_method(truth, data.episodes, alerts[m], eval_start, n_days) for m in METHODS}
     return metrics, result, truth, eval_start
 
 
 def _agg(rows: list[dict]) -> dict:
     """Pool metrics across seeds by summing counts and recomputing rates."""
-    c = lambda k: int(sum(r[k] for r in rows))  # noqa: E731
-    out = {k: c(k) for k in ("n_alerts", "tp_alerts", "false_alarms_clean", "clean_farmer_days", "alerts_on_society_event_days",
-                             "society_event_farmer_days", "fraud_farmer_days", "fraud_days_alerted", "n_episodes", "episodes_detected")}  # fmt: skip
+    keys = ("n_alerts", "tp_alerts", "false_alarms_clean", "clean_farmer_days", "alerts_on_society_event_days",
+            "society_event_farmer_days", "fraud_farmer_days", "fraud_days_alerted", "n_episodes", "episodes_detected",
+            "control_windows", "control_hits")  # fmt: skip
+    out = {k: int(sum(r[k] for r in rows)) for k in keys}
     days = sum(r["_days"] for r in rows)
     out["alerts_per_society_day"] = out["n_alerts"] / max(1, days)
     out["precision"] = out["tp_alerts"] / out["n_alerts"] if out["n_alerts"] else float("nan")
@@ -151,6 +185,9 @@ def _agg(rows: list[dict]) -> dict:
     )
     out["detection_rate"] = out["episodes_detected"] / out["n_episodes"] if out["n_episodes"] else float("nan")
     out["detection_ci_lo"], out["detection_ci_hi"] = wilson(out["episodes_detected"], out["n_episodes"])
+    out["control_detection_rate"] = (
+        out["control_hits"] / out["control_windows"] if out["control_windows"] else float("nan")
+    )
     ttd = [x for r in rows for x in r["_ttds"]]
     out["median_ttd_days"] = float(np.median(ttd)) if ttd else float("nan")
     out["mean_ttd_days"] = float(np.mean(ttd)) if ttd else float("nan")
@@ -158,97 +195,79 @@ def _agg(rows: list[dict]) -> dict:
     return out
 
 
-def _with_ttds(metrics, data, truth, eval_start, alerts_by_method):
-    """Attach per-episode TTD lists so seeds can be pooled."""
-    ep = data.episodes
-    for m, al in alerts_by_method.items():
-        ttds = []
-        if len(al) and len(ep):
-            a = al[al["date"] >= eval_start][KEYS].drop_duplicates().merge(truth[KEYS + ["window_episode"]], on=KEYS)
-            first = a[a["window_episode"] >= 0].groupby("window_episode")["date"].min()
-            for row in ep[ep["end_date"] >= eval_start].itertuples():
-                if row.episode_id in first.index:
-                    ttds.append((first[row.episode_id] - row.start_date).days)
-        metrics[m]["_ttds"] = ttds
-        metrics[m]["_days"] = int(truth[truth["date"] >= eval_start]["date"].nunique())
-    return metrics
-
-
-def run_cell(kind, lo, hi, seeds, n_farmers, per_cell, engine_cfg, base_seed):
+def _pool(datas, engine_cfg, naive_delta):
     rows = {m: [] for m in METHODS}
-    for s in seeds:
-        cfg = SynthConfig(
-            seed=base_seed + s,
-            n_farmers=n_farmers,
-            episodes=tuple(e for e in episodes_for_cells(per_cell, (kind,)) if (e.level_lo, e.level_hi) == (lo, hi)),
-        )
-        data = generate(cfg)
-        metrics, result, truth, eval_start = run_one(data, engine_cfg)
-        records = data.screening_input()
-        alerts = {
-            "screening": result.alerts,
-            "naive_uncapped": naive_alerts(records),
-            "naive_capped": naive_alerts(records, cap=ROW_CAP),
-        }
-        metrics = _with_ttds(metrics, data, truth, eval_start, alerts)
+    results = []
+    for data in datas:
+        metrics, result, truth, eval_start = run_one(data, engine_cfg, naive_delta)
         for m in METHODS:
             rows[m].append(metrics[m])
-    return {m: _agg(rows[m]) for m in METHODS}
+        results.append((data, result))
+    return {m: _agg(rows[m]) for m in METHODS}, results
 
 
-def run_clean(seeds, n_farmers, engine_cfg, base_seed):
-    rows = {m: [] for m in METHODS}
-    for s in seeds:
-        data = generate(SynthConfig(seed=base_seed + s, n_farmers=n_farmers, episodes=()))
-        metrics, result, truth, eval_start = run_one(data, engine_cfg)
-        records = data.screening_input()
-        alerts = {
-            "screening": result.alerts,
-            "naive_uncapped": naive_alerts(records),
-            "naive_capped": naive_alerts(records, cap=ROW_CAP),
-        }
-        metrics = _with_ttds(metrics, data, truth, eval_start, alerts)
-        for m in METHODS:
-            rows[m].append(metrics[m])
-    return {m: _agg(rows[m]) for m in METHODS}
+def calibrate_naive_delta(n_farmers: int, seed: int, target_far: float, n_seeds: int = 1) -> float:
+    """Relax the fixed minima by a common fraction so the clean false-alarm rate matches ``target_far``.
+
+    Calibrated on separate clean societies so the comparison is at equal false-alarm burden.
+    """
+    recs = []
+    for k in range(n_seeds):
+        d = generate(SynthConfig(seed=seed + k, n_farmers=n_farmers, episodes=()))
+        eval_start = pd.Timestamp(d.config.start) + pd.Timedelta(days=d.config.warmup_days)
+        rec = d.screening_input()
+        recs.append(rec[rec["date"] >= eval_start])
+    lo, hi = 0.0, 0.5
+    for _ in range(18):
+        mid = (lo + hi) / 2
+        rate = float(np.mean([naive_scores(r, relaxed_minima(mid))["eligible"].mean() for r in recs]))
+        lo, hi = (mid, hi) if rate > target_far else (lo, mid)
+    return (lo + hi) / 2
 
 
-def run_mixed(seeds, n_farmers, engine_cfg, base_seed, n_episodes=40):
+def run_cell(kind, lo, hi, seeds, n_farmers, per_cell, engine_cfg, base_seed, naive_delta=0.0):
+    specs = tuple(e for e in episodes_for_cells(per_cell, (kind,)) if (e.level_lo, e.level_hi) == (lo, hi))
+    datas = [generate(SynthConfig(seed=base_seed + s, n_farmers=n_farmers, episodes=specs)) for s in seeds]
+    return _pool(datas, engine_cfg, naive_delta)[0]
+
+
+def run_clean(seeds, n_farmers, engine_cfg, base_seed, naive_delta=0.0):
+    datas = [generate(SynthConfig(seed=base_seed + s, n_farmers=n_farmers, episodes=())) for s in seeds]
+    return _pool(datas, engine_cfg, naive_delta)[0]
+
+
+def run_mixed(seeds, n_farmers, engine_cfg, base_seed, n_episodes=40, naive_delta=0.0):
     """Mixed fraud plus society events; also checks the society-level separation."""
-    rows = {m: [] for m in METHODS}
-    soc = []
-    for s in seeds:
-        cfg = SynthConfig(
-            seed=base_seed + s,
-            n_farmers=n_farmers,
-            n_mixed_episodes=n_episodes,
-            society_events=default_society_events(244),
+    datas = [
+        generate(
+            SynthConfig(
+                seed=base_seed + s,
+                n_farmers=n_farmers,
+                n_mixed_episodes=n_episodes,
+                society_events=default_society_events(244),
+            )
         )
-        data = generate(cfg)
-        metrics, result, truth, eval_start = run_one(data, engine_cfg)
-        records = data.screening_input()
-        alerts = {
-            "screening": result.alerts,
-            "naive_uncapped": naive_alerts(records),
-            "naive_capped": naive_alerts(records, cap=ROW_CAP),
-        }
-        metrics = _with_ttds(metrics, data, truth, eval_start, alerts)
-        for m in METHODS:
-            rows[m].append(metrics[m])
+        for s in seeds
+    ]
+    pooled, results = _pool(datas, engine_cfg, naive_delta)
+    soc = []
+    for s, (data, result) in zip(seeds, results):
         sd = result.society_days.set_index("date")
+        event_days = _all_event_days(data)
         for ev in data.events.itertuples():
             days = pd.date_range(ev.start_date, ev.end_date)
             flags = sd["society_shift"].reindex(days).fillna(False).astype(bool)
             first = flags.idxmax() if flags.any() else pd.NaT
-            outside = sd[(sd["society_shift"]) & ~sd.index.isin(days)]
+            outside = sd[sd["society_shift"] & ~sd.index.isin(event_days)]
             soc.append(
                 {
                     "seed": s, "kind": ev.kind, "event_days": len(days), "days_flagged": int(flags.sum()),
                     "days_to_flag": (first - pd.Timestamp(ev.start_date)).days if pd.notna(first) else float("nan"),
-                    "flagged_days_outside_any_event": int(len(outside[~outside.index.isin(_all_event_days(data))])),
+                    "flagged_days_outside_any_event": int(len(outside)),
+                    "days_observed_outside_events": int((~sd.index.isin(event_days) & sd["ready"]).sum()),
                 }
             )  # fmt: skip
-    return {m: _agg(rows[m]) for m in METHODS}, pd.DataFrame(soc)
+    return pooled, pd.DataFrame(soc)
 
 
 def _all_event_days(data):
@@ -261,7 +280,9 @@ def _all_event_days(data):
 # ------------------------------------------------------------------------ reporting
 COLS = ["n_episodes", "episodes_detected", "detection_rate", "detection_ci_lo", "detection_ci_hi", "day_recall",
         "alerts_per_society_day", "precision", "false_alarm_rate_clean", "median_ttd_days", "mean_ttd_days",
-        "n_alerts", "tp_alerts", "false_alarms_clean", "clean_farmer_days", "fraud_farmer_days", "prevalence_fraud_day"]  # fmt: skip
+        "control_windows", "control_hits", "control_detection_rate",
+        "n_alerts", "tp_alerts", "false_alarms_clean", "clean_farmer_days", "fraud_farmer_days", "prevalence_fraud_day",
+        "alerts_on_society_event_days", "society_event_farmer_days"]  # fmt: skip
 
 
 def evaluate(
@@ -278,46 +299,38 @@ def evaluate(
     seed_list = list(range(seeds))
     rows = []
     t0 = time.time()
-    clean = run_clean(seed_list, n_farmers, engine_cfg, base_seed + 5000)
-    for m, v in clean.items():
-        rows.append(
-            {"scenario": "clean_only", "kind": "none", "level": "-", "method": m, **{c: v.get(c) for c in COLS}}
-        )
+
+    def add(scenario, kind, level, res):
+        for m, v in res.items():
+            rows.append(
+                {"scenario": scenario, "kind": kind, "level": level, "method": m, **{c: v.get(c) for c in COLS}}
+            )
+
+    # 1) screening's clean false-alarm rate on calibration societies -> match the fixed-threshold rule to it
+    calib_seed = base_seed + 7777
+    calib = run_clean([0, 1, 2], n_farmers, engine_cfg, calib_seed)["screening"]["false_alarm_rate_clean"]
+    delta = calibrate_naive_delta(n_farmers, calib_seed, max(calib, 1e-4), n_seeds=3)
+    log(
+        f"  fixed-threshold rule relaxed by {delta * 100:.1f}% to match screening's clean false-alarm rate ({calib * 100:.2f}%)"
+    )
+    clean = run_clean(seed_list, n_farmers, engine_cfg, base_seed + 5000, delta)
+    add("clean_only", "none", "-", clean)
     for kind in FRAUD_KINDS:
         for lo, hi in LEVEL_BINS[kind]:
-            res = run_cell(kind, lo, hi, seed_list, n_farmers, per_cell, engine_cfg, base_seed)
-            for m, v in res.items():
-                rows.append(
-                    {
-                        "scenario": "cell",
-                        "kind": kind,
-                        "level": level_label(lo, hi),
-                        "method": m,
-                        **{c: v.get(c) for c in COLS},
-                    }
-                )
+            res = run_cell(kind, lo, hi, seed_list, n_farmers, per_cell, engine_cfg, base_seed, delta)
+            add("cell", kind, level_label(lo, hi), res)
             log(f"  {kind:13s} {level_label(lo, hi):7s} screening detect={res['screening']['detection_rate']:.2f} naive={res['naive_uncapped']['detection_rate']:.2f}  ({time.time() - t0:.0f}s)")  # fmt: skip
-    mixed, soc = run_mixed(seed_list, n_farmers, engine_cfg, base_seed + 9000)
-    for m, v in mixed.items():
-        rows.append(
-            {
-                "scenario": "mixed_with_society_events",
-                "kind": "all",
-                "level": "-",
-                "method": m,
-                **{c: v.get(c) for c in COLS},
-            }
-        )
-        rows[-1]["alerts_on_society_event_days"] = v["alerts_on_society_event_days"]
-        rows[-1]["society_event_farmer_days"] = v["society_event_farmer_days"]
+    mixed, soc = run_mixed(seed_list, n_farmers, engine_cfg, base_seed + 9000, naive_delta=delta)
+    add("mixed_with_society_events", "all", "-", mixed)
     table = pd.DataFrame(rows)
+    table["naive_relaxation"] = np.where(table["method"] == "naive_matched", delta, 0.0)
     ablation = None
     if mv_ablation:
         ab = []
         for backend in ("none", "mahalanobis", "iforest"):
             try:
-                cfgb = EngineConfig(**{**engine_cfg.__dict__, "mv_backend": backend})
-                res, _ = run_mixed(seed_list, n_farmers, cfgb, base_seed + 9000)
+                cfgb = replace(engine_cfg, mv_backend=backend)
+                res, _ = run_mixed(seed_list, n_farmers, cfgb, base_seed + 9000, naive_delta=delta)
             except RuntimeError as exc:
                 log(f"  skipping {backend}: {exc}")
                 continue
@@ -328,7 +341,7 @@ def evaluate(
     soc.to_csv(out_dir / "society_event_checks.csv", index=False)
     if ablation is not None:
         ablation.to_csv(out_dir / "multivariate_ablation.csv", index=False)
-    write_markdown(out_dir / "report.md", table, soc, ablation, seeds, n_farmers, per_cell, engine_cfg)
+    write_markdown(out_dir / "report.md", table, soc, ablation, seeds, n_farmers, per_cell, engine_cfg, delta, calib)
     try:
         write_plot(out_dir / "evaluation.png", table)
     except ImportError:
@@ -348,7 +361,7 @@ def _fmt(v, kind="f2"):
     return f"{v:.2f}"
 
 
-def write_markdown(path, table, soc, ablation, seeds, n_farmers, per_cell, cfg):
+def write_markdown(path, table, soc, ablation, seeds, n_farmers, per_cell, cfg, delta, calib_far):
     L = []
     L.append("# Farmer screening - synthetic evaluation\n")
     L.append(f"Methodology `{METHODOLOGY_VERSION}`. {DISCLAIMER}\n")
@@ -359,27 +372,34 @@ def write_markdown(path, table, soc, ablation, seeds, n_farmers, per_cell, cfg):
     )
     L.append(
         f"Setup: {seeds} seed(s) x {n_farmers} farmers x 244 days per scenario; {per_cell} episodes per cell per seed; "
-        f"alert cap {cfg.cap_per_day}/society/day; first 45 days contain no fraud and are excluded from scoring. "
+        f"alert cap {cfg.cap_per_day}/society/day; the first 45 days contain no fraud and are excluded from scoring. "
         "Every cell is a separate society containing only that cell's episodes, so precision and false-alarm rates are "
         "well defined per cell. Detection = at least one alert on the cheating farmer during the episode. "
-        "Time-to-detect = days from the first fraudulent reading to the first alert, over detected episodes only.\n"
+        "Time-to-detect = days from the first fraudulent reading to the first alert, over detected episodes only. "
+        "Precision = share of alerts that fall on a farmer-day inside an episode window.\n"
     )
-    L.append("Baselines: `naive_uncapped` = fixed FSSAI-style minimum fat/SNF per milk type, every breach alerts; "
-             f"`naive_capped` = same rule, worst {ROW_CAP} shortfalls per society per day. Minima used: "
-             + ", ".join(f"{k} fat {v[0]}/SNF {v[1]}" for k, v in FSSAI_STYLE_MINIMA.items())
-             + " (illustrative, from a secondary source - verify against the regulation).\n")  # fmt: skip
-
+    L.append(
+        "Methods: `screening` = this package. `naive_uncapped` = fixed FSSAI-style minimum fat/SNF per milk type "
+        "(every breach alerts). `naive_capped` = same rule, worst "
+        f"{ROW_CAP} shortfalls per society per day. `naive_matched` = same rule with the minima relaxed by {delta * 100:.1f}% "
+        f"(capped at {ROW_CAP}) so that its false-alarm rate on a separate clean calibration society equals screening's ({calib_far * 100:.2f}%): "
+        "the fair comparison at equal false-alarm burden. Minima used: "
+        + ", ".join(f"{k} fat {v[0]}/SNF {v[1]}" for k, v in FSSAI_STYLE_MINIMA.items())
+        + " (illustrative, from a secondary source; verify against the regulation). "
+        "`chance` = how often the method also alerts that same farmer in an equally long *clean* window just before the episode; "
+        "detection well above chance is real signal, detection near chance is chronic-low-composition noise.\n"
+    )
     cells = table[table["scenario"] == "cell"]
     L.append("## Per fraud type x level\n")
     L.append(
-        "| type | level | method | episodes | detection (95% CI) | day recall | alerts/society/day | precision | false-alarm rate (clean farmer-days) | median TTD (days) |"
+        "| type | level | method | episodes | detection (95% CI) | chance | day recall | alerts/society/day | precision | false-alarm rate (clean farmer-days) | median TTD (days) |"
     )
-    L.append("|---|---|---|---|---|---|---|---|---|---|")
+    L.append("|---|---|---|---|---|---|---|---|---|---|---|")
     for (kind, level), g in cells.groupby(["kind", "level"], sort=False):
         for r in g.itertuples():
             L.append(
                 f"| {kind} | {level} | {r.method} | {r.n_episodes} | {_fmt(r.detection_rate, 'pct')} ({_fmt(r.detection_ci_lo, 'pct')}-{_fmt(r.detection_ci_hi, 'pct')}) | "
-                f"{_fmt(r.day_recall, 'pct')} | {_fmt(r.alerts_per_society_day)} | {_fmt(r.precision, 'pct')} | {_fmt(r.false_alarm_rate_clean, 'pct2')} | {_fmt(r.median_ttd_days, 'n1')} |"
+                f"{_fmt(r.control_detection_rate, 'pct')} | {_fmt(r.day_recall, 'pct')} | {_fmt(r.alerts_per_society_day)} | {_fmt(r.precision, 'pct')} | {_fmt(r.false_alarm_rate_clean, 'pct2')} | {_fmt(r.median_ttd_days, 'n1')} |"
             )
     L.append("")
     clean = table[table["scenario"] == "clean_only"]
@@ -392,26 +412,26 @@ def write_markdown(path, table, soc, ablation, seeds, n_farmers, per_cell, cfg):
     mixed = table[table["scenario"] == "mixed_with_society_events"]
     L.append("## Mixed fraud plus whole-society events (analyser offset, weather/feed shift)\n")
     L.append(
-        "| method | episodes | detection | day recall | alerts/society/day | precision | false-alarm rate (clean) | median TTD | alerts on society-event days (no fraud) / farmer-days |"
+        "| method | episodes | detection | chance | day recall | alerts/society/day | precision | false-alarm rate (clean) | median TTD | alerts on society-event days (no fraud) / farmer-days |"
     )
-    L.append("|---|---|---|---|---|---|---|---|---|")
+    L.append("|---|---|---|---|---|---|---|---|---|---|")
     for r in mixed.itertuples():
         L.append(
-            f"| {r.method} | {r.n_episodes} | {_fmt(r.detection_rate, 'pct')} | {_fmt(r.day_recall, 'pct')} | {_fmt(r.alerts_per_society_day)} | "
+            f"| {r.method} | {r.n_episodes} | {_fmt(r.detection_rate, 'pct')} | {_fmt(r.control_detection_rate, 'pct')} | {_fmt(r.day_recall, 'pct')} | {_fmt(r.alerts_per_society_day)} | "
             f"{_fmt(r.precision, 'pct')} | {_fmt(r.false_alarm_rate_clean, 'pct2')} | {_fmt(r.median_ttd_days, 'n1')} | {int(r.alerts_on_society_event_days)} / {int(r.society_event_farmer_days)} |"
         )
     L.append("")
     if len(soc):
         L.append("### Society-level check\n")
         L.append(
-            "| event | seeds | flagged on >=1 event day | median days to first flag | mean share of event days flagged | flagged days outside any event (per seed) |"
+            "| event | seeds | flagged on >=1 event day | median days to first flag | mean share of event days flagged | false society flags on event-free days (mean per seed / of days) |"
         )
         L.append("|---|---|---|---|---|---|")
         for kind, g in soc.groupby("kind"):
             det = g["days_to_flag"].notna()
             L.append(
                 f"| {kind} | {len(g)} | {int(det.sum())}/{len(g)} | {_fmt(g['days_to_flag'].median(), 'n1')} | "
-                f"{_fmt((g['days_flagged'] / g['event_days']).mean(), 'pct')} | {g['flagged_days_outside_any_event'].mean():.1f} |"
+                f"{_fmt((g['days_flagged'] / g['event_days']).mean(), 'pct')} | {g['flagged_days_outside_any_event'].mean():.1f} / {g['days_observed_outside_events'].mean():.0f} |"
             )
         L.append("")
     if ablation is not None and len(ablation):
@@ -426,8 +446,9 @@ def write_markdown(path, table, soc, ablation, seeds, n_farmers, per_cell, cfg):
     L.append("## Reading these numbers\n")
     L.append(
         "- Precision depends on prevalence, which here is set by the generator (see `prevalence_fraud_day` in the CSV) and is a guess about real behaviour.\n"
-        "- The generator's honest farmers vary less than real ones may; real feed, health, adulteration-by-neighbour and analyser faults will add false alarms.\n"
-        "- Parameters were tuned on separate tuning seeds, then frozen for this evaluation; the tuning data share the generator's assumptions.\n"
+        "- How badly the fixed-threshold rule performs depends on where honest farmers' composition sits relative to the minima - a generator assumption. `naive_matched` removes that dependence by equalising false-alarm burden.\n"
+        "- The generator's honest farmers may vary less than real ones; real feed, health, mixing between farmers and analyser faults will add false alarms.\n"
+        "- Engine parameters were tuned on separate tuning seeds, then frozen for this evaluation; the tuning data share the generator's assumptions.\n"
         "- Alerts are prompts for a re-test or lab sample, never evidence of fraud and never grounds to reject milk.\n"
     )
     path.write_text("\n".join(L))
@@ -443,7 +464,8 @@ def write_plot(path, table):
     cells["cell"] = cells["kind"].str.replace("_", "+") + "\n" + cells["level"]
     order = list(dict.fromkeys(cells["cell"]))
     x = np.arange(len(order))
-    colors = {"screening": "#1b6ca8", "naive_uncapped": "#c4572b", "naive_capped": "#d9a441"}
+    show = ("screening", "naive_uncapped", "naive_matched")
+    colors = {"screening": "#1b6ca8", "naive_uncapped": "#c4572b", "naive_matched": "#d9a441"}
     fig, axes = plt.subplots(3, 1, figsize=(12, 11), sharex=True)
     width = 0.27
     for ax, col, title, pct in (
@@ -451,14 +473,21 @@ def write_plot(path, table):
         (axes[1], "median_ttd_days", "Median time-to-detect (days, detected episodes)", False),
         (axes[2], "false_alarm_rate_clean", "False-alarm rate on clean farmer-days", True),
     ):
-        for i, m in enumerate(METHODS):
+        for i, m in enumerate(show):
             g = cells[cells["method"] == m].set_index("cell").reindex(order)
             vals = g[col].to_numpy(dtype=float)
             ax.bar(x + (i - 1) * width, vals * (100 if pct else 1), width, label=m.replace("_", " "), color=colors[m])
         ax.set_title(title, loc="left", fontsize=11)
         ax.set_ylabel("%" if pct else "days")
         ax.grid(axis="y", alpha=0.3)
-    axes[0].legend(ncol=3, frameon=False)
+    ctrl = (
+        cells[cells["method"] == "naive_uncapped"]
+        .set_index("cell")
+        .reindex(order)["control_detection_rate"]
+        .to_numpy(dtype=float)
+    )
+    axes[0].plot(x, ctrl * 100, "k_", markersize=18, label="fixed-threshold chance level (clean window)")
+    axes[0].legend(ncol=4, frameon=False, fontsize=8)
     axes[2].set_xticks(x)
     axes[2].set_xticklabels(order, fontsize=8)
     fig.suptitle("Synthetic evaluation - screening vs fixed-threshold baseline (not field performance)", fontsize=12)
@@ -485,7 +514,7 @@ def main(argv=None):
         args.seeds, args.farmers = 1, 120
     cfg = EngineConfig(cap_per_day=args.cap, mv_backend=args.mv)
     print(f"farmer-screening-eval: {args.seeds} seed(s), {args.farmers} farmers (synthetic data)")
-    table, soc, ablation = evaluate(
+    evaluate(
         Path(args.out_dir),
         args.seeds,
         args.farmers,

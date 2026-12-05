@@ -9,8 +9,6 @@ Isolation Forest backend is unavailable.
 
 from __future__ import annotations
 
-from statistics import NormalDist
-
 import numpy as np
 
 try:  # optional extra: pip install "milk-quality-screening[ml]"
@@ -21,8 +19,6 @@ try:  # optional extra: pip install "milk-quality-screening[ml]"
 except ImportError:  # pragma: no cover - exercised only when sklearn is absent
     HAVE_SKLEARN = False
 
-_ND = NormalDist()
-
 
 def chi2_to_z(d2: np.ndarray, k: int) -> np.ndarray:
     """Wilson-Hilferty normal approximation of a chi-square(k) upper tail."""
@@ -32,6 +28,7 @@ def chi2_to_z(d2: np.ndarray, k: int) -> np.ndarray:
 
 class RobustMahalanobis:
     name = "mahalanobis"
+    alert_z = 6.0  # normal-equivalent z at which this score alone reaches the alert threshold
 
     def __init__(self, seed: int = 0):
         self.seed = seed
@@ -61,28 +58,28 @@ class RobustMahalanobis:
 
 class IsolationForestScorer:
     name = "iforest"
+    alert_z = 9.5  # ~99.7th percentile of this robust z on clean synthetic data
 
     def __init__(self, seed: int = 0):
         if not HAVE_SKLEARN:
             raise RuntimeError("the iforest backend needs scikit-learn: pip install 'milk-quality-screening[ml]'")
         self.seed = seed
         self.model = None
-        self.train_scores = None
+        self.center, self.spread = 0.0, 1.0
 
     def fit(self, X: np.ndarray) -> None:
         self.model = IsolationForest(n_estimators=100, max_samples=min(4096, len(X)), random_state=self.seed, n_jobs=1)
         self.model.fit(np.clip(X, -8, 8))
-        self.train_scores = np.sort(-self.model.score_samples(np.clip(X, -8, 8)))
+        train = -self.model.score_samples(np.clip(X, -8, 8))
+        self.center = float(np.median(train))
+        self.spread = max(1.4826 * float(np.median(np.abs(train - self.center))), 1e-6)
 
     def score(self, X: np.ndarray) -> np.ndarray:
         if self.model is None:
             return np.zeros(len(X))
         raw = -self.model.score_samples(np.clip(X, -8, 8))
-        # empirical upper-tail probability under the training scores -> normal-equivalent z
-        p = (len(self.train_scores) - np.searchsorted(self.train_scores, raw, side="left") + 1) / (
-            len(self.train_scores) + 2
-        )
-        return np.array([_ND.inv_cdf(1 - min(max(v, 1e-9), 0.5)) for v in p])
+        # robust z of the anomaly score against its own training distribution (not bounded by the training sample)
+        return (raw - self.center) / self.spread
 
 
 def make_scorer(backend: str, seed: int = 0):

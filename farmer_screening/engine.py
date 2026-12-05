@@ -41,16 +41,17 @@ class EngineConfig:
     vol_weight: float = 0.0
     cold_start_penalty: float = 0.8
     # baseline protection
-    freeze_z: float = 3.0
+    freeze_z: float = 2.0  # pattern z (as used in the rule score) above which a day is not learned from
     max_freeze_days: int = 10
     # society check
     society_z: float = 5.0
-    society_ref_gap: int = 14
+    society_min_shift: tuple = (0.02, 0.01, 0.015)  # minimum relative move of fat, SNF, CLR to call a society shift
+    society_ref_gap: int = 2  # days between the reference window and today
     society_ref_len: int = 21
     society_max_freeze_days: int = 14
     # multivariate
     mv_backend: str = "none"  # none | mahalanobis | iforest
-    mv_z: float = 6.0
+    mv_z: float | None = None  # None -> the backend's own alert_z
     mv_refit_days: int = 7
     mv_min_rows: int = 600
     # alert policy
@@ -116,6 +117,7 @@ class _SocietyRun:
         self.cus = np.zeros((F, 2))  # CUSUM of the dilution and ratio patterns
         self.recent = np.zeros((F, 7), dtype=bool)  # last 7 observed days flagged?
         self.soc_fr = 0
+        self.soc_run = 0
         self.alpha_min = _ew_params(cfg)
         self.hist_pat: deque = deque(maxlen=30)  # (D_raw, R_raw) arrays of earlier days
         self.hist_cm: deque = deque(maxlen=cfg.society_ref_gap + cfg.society_ref_len)
@@ -226,11 +228,15 @@ class _SocietyRun:
                     )
                     zz = (cm_day - center) / scale
                     soc_z = zz[:3]
-                    soc_flag = bool(np.any(np.abs(zz[:3]) >= cfg.society_z))
+                    big = np.abs(np.expm1(cm_day[:3] - center[:3])) >= np.array(cfg.society_min_shift)
+                    soc_flag = bool(np.any((np.abs(zz[:3]) >= cfg.society_z) & big))
                     if soc_flag:
                         soc_msg = _society_message(cm_day - center)
-            if not np.isnan(cm_day).any() and not soc_flag:
-                self.hist_cm.append(cm_day)  # flagged days never enter the reference
+            self.soc_run = self.soc_run + 1 if soc_flag else 0
+            if not np.isnan(cm_day).any() and (not soc_flag or self.soc_run > cfg.society_max_freeze_days):
+                # a flagged day never enters the reference, so a persistent shift stays flagged until it is
+                # over - or until it has lasted longer than society_max_freeze_days and is treated as the new normal
+                self.hist_cm.append(cm_day)
 
             # ---- farmer-day aggregation over shifts
             has = present.any(axis=1)
@@ -253,7 +259,7 @@ class _SocietyRun:
             self.cus[upd, 1] = np.maximum(0, self.cus[upd, 1] + np.nan_to_num(R[upd]) - cfg.cusum_k)
             cold = self.n.max(axis=1) < cfg.min_obs_established
             s_rule = np.where(scored, np.maximum(rule_pts / cfg.z_point, self.cus.max(axis=1) / cfg.cusum_h), 0.0)
-            s_mv = np.where(scored & (cfg.mv_backend != "none"), mv_z / cfg.mv_z, 0.0)
+            s_mv = np.where(scored & (self.mv is not None), mv_z / (cfg.mv_z or getattr(self.mv, "alert_z", 6.0)), 0.0)
             score = np.maximum(s_rule, s_mv) * np.where(cold, cfg.cold_start_penalty, 1.0)
             score = np.where(scored, score, 0.0)
 
@@ -261,7 +267,7 @@ class _SocietyRun:
             elig = np.flatnonzero(scored & (score >= 1.0))
             order = elig[np.argsort(-score[elig], kind="stable")]
             chosen = order[: cfg.cap_per_day]
-            flagged_today = scored & (np.nan_to_num(rule_pts) >= 2.0)
+            flagged_today = scored & (np.nan_to_num(rule_pts) >= cfg.freeze_z)
             persistent = self.recent.sum(axis=1)
             for f in chosen:
                 alert_rows.append(

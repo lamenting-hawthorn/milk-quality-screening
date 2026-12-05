@@ -91,6 +91,22 @@ milk-quality-report analysis_bundle.json --output report.pdf
 The accepted workbook layouts and analytical boundaries are documented in
 [Methodology](docs/methodology.md).
 
+## Farmer-level screening (v2 core)
+
+The `farmer_screening` package screens individual farmers from routine AMCU
+records (fat, SNF, CLR, volume per farmer per shift): walk-forward per-farmer
+baselines, EWMA/CUSUM, a society-wide-shift check, capped daily alert lists with
+plain-language reasons and a re-test or lab-sample action, and a synthetic
+evaluation against fixed-threshold rules. See
+[docs/farmer-screening.md](docs/farmer-screening.md). All reported numbers are
+synthetic.
+
+```bash
+pip install -e ".[reporting,ml]"
+farmer-screening-eval --out-dir eval/        # synthetic evaluation: CSV + markdown + PNG
+farmer-screening-run collection.csv          # validate a CSV/Excel export and write alerts
+```
+
 ## Capabilities
 
 - Parses two common Excel milk-collection report layouts into a canonical schema.
