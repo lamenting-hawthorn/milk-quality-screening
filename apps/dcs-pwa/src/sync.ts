@@ -167,7 +167,8 @@ async function pushRapidTests() {
     if (t.alert_id) f.set("alert_id", t.alert_id);
     if (t.record_id) f.set("record_id", t.record_id);
     if (t.note) f.set("note", t.note);
-    if (t.photo) f.set("photo", t.photo, `${t.id}.jpg`);
+    // read_strip asks the server for an optional machine PROPOSAL stored beside the human-entered result.
+    if (t.photo) { f.set("photo", t.photo, `${t.id}.jpg`); f.set("read_strip", "true"); }
     try {
       await api("/v1/rapid-tests", { method: "POST", body: f });
       await db.rapidTests.put({ ...t, sync: "synced", attempts: t.attempts + 1, error: undefined });

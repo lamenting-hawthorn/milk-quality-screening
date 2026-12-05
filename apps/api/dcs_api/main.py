@@ -12,9 +12,10 @@ from .notify import StubNotifier
 from .report_routes import router as report_router
 from .routes import router
 from .scoring import load_scorer
+from .vision_service import VisionService
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, vision: VisionService | None = None) -> FastAPI:
     settings = settings or Settings()
     engine = make_engine(settings.database_url)
     migrate(engine)
@@ -28,6 +29,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.decision = build_decision_hook(
         settings.decision_backend, settings.decision_audit_path, settings.decision_salt)
     app.state.notifier = StubNotifier()
+    app.state.vision = vision or VisionService(settings)
     app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_methods=["*"],
                        allow_headers=["*"])
     app.include_router(router)

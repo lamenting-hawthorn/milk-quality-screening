@@ -3,7 +3,7 @@ Version 1 creates the baseline schema from the ORM metadata. Add later entries a
 explicit DDL so Postgres and SQLite stay in step. TODO(prod): move to Alembic."""
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import inspect, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
@@ -14,7 +14,15 @@ def _m1_baseline(engine: Engine) -> None:
     Base.metadata.create_all(engine)
 
 
-MIGRATIONS = [(1, _m1_baseline)]
+def _m2_rapid_test_strip_reading(engine: Engine) -> None:
+    """Add rapid_tests.strip_reading (proposed strip-reader output). Fresh databases already have it from m1."""
+    cols = {c["name"] for c in inspect(engine).get_columns("rapid_tests")}
+    if "strip_reading" not in cols:
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE rapid_tests ADD COLUMN strip_reading JSON"))
+
+
+MIGRATIONS = [(1, _m1_baseline), (2, _m2_rapid_test_strip_reading)]
 
 
 def migrate(engine: Engine) -> int:

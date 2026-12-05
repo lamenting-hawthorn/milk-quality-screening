@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, field_validator
 Shift = Literal["AM", "PM"]
 Analyte = Literal["urea", "detergent", "starch", "sugar", "neutraliser", "salt"]
 RapidResult = Literal["positive", "negative", "unclear"]
+DocType = Literal["auto", "receipt", "register", "lab_result", "label"]
 
 
 def _uuid(v: str) -> str:

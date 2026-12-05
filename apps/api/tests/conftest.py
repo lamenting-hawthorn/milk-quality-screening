@@ -48,9 +48,8 @@ def _key(db, w, name, role, union, soc=None, dev=None):
     w.keys[name] = raw
 
 
-@pytest.fixture()
-def world(tmp_path):
-    app = create_app(Settings(database_url="sqlite://", media_dir=tmp_path / "media"))
+def make_world(tmp_path, vision=None, **settings):
+    app = create_app(Settings(database_url="sqlite://", media_dir=tmp_path / "media", **settings), vision=vision)
     w = World(app)
     with Session(app.state.engine) as db:
         u1, u2 = Union(code="U1", name="U1"), Union(code="U2", name="U2")
@@ -69,6 +68,11 @@ def world(tmp_path):
         db.commit()
         w.ids.update(u1=u1.id, u2=u2.id, s1=s1.id, s1b=s1b.id, s2=s2.id, d1=d1.id)
     return w
+
+
+@pytest.fixture()
+def world(tmp_path):
+    return make_world(tmp_path)
 
 
 def rec(seq, farmer="001", minutes=None, fat=4.2, snf=8.5, clr=27.5, qty=5.0, rid=None, shift="AM"):

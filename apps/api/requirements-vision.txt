@@ -1,0 +1,9 @@
+# Optional: photo extraction + rapid-test strip reader (the repository's `vision` package).
+# Same pins as the root `vision` extra. Enable with DCS_VISION=1 (default) once installed; see docs/vision.md.
+numpy>=1.26
+pillow>=10.1
+opencv-python-headless>=4.9
+zxing-cpp>=2.2
+rapidocr-onnxruntime>=1.3
+# On-device Mirage backend (DCS_VISION_BACKEND=mirage), downloads engine + ~22 MB weights on first use:
+# cactus-compute>=4.3

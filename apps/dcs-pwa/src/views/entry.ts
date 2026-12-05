@@ -3,7 +3,10 @@ import { t } from "../i18n";
 import { kick } from "../sync";
 import { defaultShift, isoLocal, today, uuid } from "../util";
 import { h, toast } from "../ui";
+import { api, HttpError, NetworkError } from "../api";
+import { proposalToForm, type ExtractionResp } from "../scan";
 import type { CollectionRec, Shift } from "../types";
+import { shrinkPhoto } from "./rapid";
 import { field, numInput } from "./shared";
 
 export async function entryView(): Promise<HTMLElement> {
@@ -17,6 +20,45 @@ export async function entryView(): Promise<HTMLElement> {
     h("button", { type: "button", class: "btn seg" + (s === shift ? " on" : ""), onclick: () => {
       shift = s; shiftBtns.forEach((b, i) => b.classList.toggle("on", (["AM", "PM"] as Shift[])[i] === s));
     } }, t("shift." + s)));
+
+  // "Scan slip": a photo is read on the server into PROPOSED values. Nothing is saved until the secretary taps Save,
+  // and every value that is not clean stays highlighted (and blocks the first Save tap) until it has been edited.
+  const inputs: Record<string, HTMLInputElement> = { code, qty, fat, snf, clr, amt };
+  const unchecked = new Set<string>();
+  const scanNote = h("div", { class: "note", hidden: true });
+  const mark = (k: string, on: boolean) => {
+    inputs[k].closest("label")?.classList.toggle("review-field", on);
+    if (on) unchecked.add(k); else unchecked.delete(k);
+  };
+  Object.keys(inputs).forEach((k) => inputs[k].addEventListener("input", () => mark(k, false)));
+  const scanState = h("span", { class: "hint" });
+  const cam = h("input", { type: "file", accept: "image/*", capture: "environment", hidden: true, onchange: async () => {
+    const f = cam.files?.[0];
+    cam.value = "";
+    if (!f) return;
+    scanState.textContent = t("scan.reading");
+    try {
+      const photo = await shrinkPhoto(f);
+      const body = new FormData();
+      body.append("doc_type", "receipt");
+      body.append("photo", photo, "slip.jpg");
+      const proposal = proposalToForm(await api<ExtractionResp>("/v1/extractions", { method: "POST", body }));
+      (Object.keys(inputs) as (keyof typeof inputs)[]).forEach((k) => {
+        inputs[k].value = proposal[k as "code"];
+        mark(k, proposal.unchecked.has(k));
+      });
+      if (proposal.shift) { shift = proposal.shift; shiftBtns.forEach((b, i) => b.classList.toggle("on", (["AM", "PM"] as Shift[])[i] === shift)); }
+      refreshWho();
+      const other = proposal.slipDate && proposal.slipDate !== today() ? t("scan.otherDate", { d: proposal.slipDate }) : "";
+      scanNote.textContent = t("scan.done") + (other ? " " + other : "");
+      scanNote.hidden = false;
+      scanState.textContent = "";
+    } catch (e) {
+      scanNote.hidden = true;
+      scanState.textContent = e instanceof NetworkError ? t("scan.offline")
+        : e instanceof HttpError && e.status === 503 ? t("scan.unavailable") : t("scan.failed");
+    }
+  } });
 
   const lookup = () => farmers.find((f) => f.code === code.value.trim());
   const refreshWho = () => {
@@ -40,6 +82,7 @@ export async function entryView(): Promise<HTMLElement> {
       && vals.c >= 0 && vals.c <= 45 && [qty, fat, snf, clr].every((el) => el.value.trim() !== "");
     if (!ok) { toast(t("entry.invalid"), "err"); return; }
     const odd = vals.fa < 2 || vals.fa > 9 || vals.s < 6.5 || vals.s > 10.5 || vals.c < 20 || vals.c > 36;
+    if (unchecked.size && warn.textContent === "") { warn.textContent = t("scan.unchecked"); return; } // second tap confirms
     if (odd && warn.textContent === "") { warn.textContent = t("entry.range"); return; } // second tap confirms
     const now = new Date();
     const rec: CollectionRec = {
@@ -51,13 +94,16 @@ export async function entryView(): Promise<HTMLElement> {
     kick();
     toast(t("entry.saved", { name: f.name }));
     [code, qty, fat, snf, clr, amt].forEach((el) => (el.value = ""));
-    warn.textContent = ""; who.textContent = "";
+    warn.textContent = ""; who.textContent = ""; scanNote.hidden = true;
+    Object.keys(inputs).forEach((k) => mark(k, false));
     code.focus();
   } }, t("entry.save"));
 
   return h("section", {},
     h("h2", {}, t("entry.title")),
     h("div", { class: "row" }, shiftBtns),
+    h("div", { class: "scan-row" }, h("button", { type: "button", class: "btn", onclick: () => cam.click() }, t("scan.button")), cam, scanState),
+    scanNote,
     field(t("entry.farmer"), code), who,
     h("div", { class: "grid2" },
       field(t("entry.qty"), qty), field(t("entry.fat"), fat), field(t("entry.snf"), snf), field(t("entry.clr"), clr)),

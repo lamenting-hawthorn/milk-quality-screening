@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased - grounded report writer
+## 0.4.0 - AI layers: grounded reports, decision layer, phone-photo vision
+
+Three optional layers around the unchanged statistical engines (methodology id `screening-v3-composite` is unchanged; package,
+`reports`, `decision_layer` and API versions are independent). Data flows: vision proposes data for a person to confirm, the
+engines detect, the decision layer prioritises/routes, and reports explain with every number taken from code. Results for the
+AI components are synthetic-only or fake-provider only; see "AI components and their validation status" in the README and
+`docs/architecture.md`. The PyPI/`pyproject.toml` version moves from 0.3.0 to 0.4.0 (0.3.1 was a changelog-only tag).
+
+### grounded report writer
 
 - **New `reports/` package and docs/reports.md.** Monthly union report, single-case summary, farmer notice (en/hi/gu) and
   WhatsApp/SMS-length manager update (en/hi/gu), written as prose with `{{fact:ID}}` placeholders over a code-built fact
@@ -15,7 +23,7 @@
   enabled with `DCS_REPORT_PROVIDERS`).
 - Hindi and Gujarati text is machine-generated and needs native-speaker review; reports in those languages say so.
 
-## Unreleased - decision layer (experiment M7)
+### decision layer (experiment M7)
 
 New package `decision_layer/`: a "System One" layer **above** the statistical engines. It answers typed questions about a case an
 engine has already flagged (`priority` 1-5, `next_action` re_test / lab_sample / monitor, `text_triage` for English / Hindi / Gujarati
@@ -36,6 +44,34 @@ messages plus a `needs_human_followup` yes/no) and never replaces detection. Met
 - **API (`apps/api`):** `DCS_DECISION_BACKEND` (default `rule`; `laya`, `pplx`, `jev`, `off`) annotates new alerts in `details.decision_layer` and returns `decision`
   on alerts; tenant scoping and the audit log are unchanged (the ingest audit row gains a summary); a backend failure falls back to rules and never fails ingest.
 - New optional extra `decision-layer` (`laya`). Core code needs only the existing dependencies.
+
+### phone-photo vision (`vision/`)
+
+Turns phone photos taken at a village dairy society into structured, human-confirmable data. Everything is a **proposal**
+for a person to confirm; rapid-test readings remain screening aids confirmed by an accredited lab.
+
+- **OCR backends** behind one interface: `MirageBackend` (Cactus Compute Mirage, `pip install cactus-compute`, ~22 MB 2-bit
+  `.cact`, run through the Cactus engine; reads Latin script only) and `RapidOCRBackend` (PP-OCR on ONNX Runtime, CPU fallback).
+  Mirage pages with more than ~32 text regions are re-read in overlapping bands; telemetry is off by default.
+- **Document extractors** with typed fields, per-field confidence and `ok / review / missing` status: AMCU receipt slip or screen,
+  collection register page, lab result printout, sample tube label (barcode/QR via zxing-cpp, cross-checked with printed text).
+  Configurable plausibility ranges (fat 2-10, SNF 7-10.5, CLR 20-35, ...), amount = quantity x rate cross-check, implausible or
+  low-confidence values are flagged, never corrected or guessed.
+- **Rapid-test strip reader**: strip and reference-card localisation, card-based white balance, CIELAB zone colour, CIEDE2000
+  classification into positive / negative / unclear per test (urea, detergent, starch, sugar, neutraliser, salt), blur / glare /
+  exposure / control-zone gates. **Bundled kit profiles are uncalibrated placeholders**; calibrate per kit against the lab in M3
+  (`vision-calibrate` derives references from lab-labelled measurements).
+- **Synthetic data + `vision-eval`**: seeded receipt, register, lab, label and strip generators with blur, noise, rotation,
+  perspective, lighting and glare; field accuracy, silent-error rate, CER, strip accuracy, false-call and "unclear" rates per
+  condition. Synthetic images do not validate real-world accuracy.
+- **API**: `POST /v1/extractions` (secretary/device keys, tenant-scoped farmer check, upload cap, audit entry without values,
+  photo not stored, 429 when busy); `POST /v1/rapid-tests` accepts `read_strip` and stores the proposal in the new
+  `rapid_tests.strip_reading` column (migration 2) next to, never over, the human result. `DCS_VISION`, `DCS_VISION_BACKEND`,
+  `DCS_VISION_CONFIG`, `DCS_STRIP_KIT`.
+- **PWA**: "Scan slip" on the entry form pre-fills values for confirmation (en/hi/gu strings; hi/gu need native review);
+  flagged values stay highlighted and the first Save tap is held until they are edited or the tap is repeated.
+- Packaging: extras `vision` (OpenCV, Pillow, RapidOCR, zxing-cpp) and `vision-mirage` (cactus-compute); CLIs `vision-eval`,
+  `vision-extract`, `vision-synth`, `vision-calibrate`. See `docs/vision.md`.
 
 ## 0.3.1 - review fixes
 

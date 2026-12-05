@@ -207,6 +207,9 @@ class RapidTest(Base):
     payload_digest: Mapped[str] = mapped_column(String(64))
     created_by_key: Mapped[str] = mapped_column(String(36))
     received_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    # Machine PROPOSAL from the strip reader (vision package), stored beside the human-entered `result`.
+    # Never overwrites `result`; null when not requested / no photo / reader unavailable.
+    strip_reading: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
 
 class Sample(Base):

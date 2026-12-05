@@ -64,6 +64,16 @@ alert itself is unchanged. Set `DCS_DECISION_SALT` (stable pseudonymous referenc
 adapter it imports the repository's package (`decision_layer`); the Docker image only contains `apps/`, so there the hook is disabled with a
 warning. See `../docs/decision-layer.md`.
 
+## Photo extraction and strip reading (optional)
+
+`POST /v1/extractions` reads a photo of a receipt slip, register page, lab printout or sample label and returns **proposed**
+field values with per-field confidence and review flags; nothing is saved as a record (the PWA's **Scan slip** button
+pre-fills the entry form and keeps unchecked values highlighted until the secretary edits or confirms them). The rapid-test
+upload accepts `read_strip=true` to store a machine **proposal** beside the human-entered result. It needs the repository's
+`vision` package (`pip install -r api/requirements-vision.txt`; `DCS_VISION=0` turns it off; `DCS_VISION_BACKEND=mirage` selects the
+Cactus on-device model). The Docker image does not include `vision/` yet: extend the build context to the repository root to
+enable it there. Details, limits and the calibration protocol: [`../docs/vision.md`](../docs/vision.md).
+
 ## Architecture
 
 ```mermaid

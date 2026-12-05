@@ -91,10 +91,12 @@ Source = "https://github.com/lamenting-hawthorn/milk-quality-screening"
 
 [tool.setuptools]
 py-modules = ["pipeline", "build_report", "supabase_pipeline", "synthetic_data", "demo", "case_workflow"]
-packages = ["experiments", "farmer_screening", "reports", "decision_layer", "decision_layer.backends"]
+packages = ["experiments", "farmer_screening", "reports", "decision_layer", "decision_layer.backends",
+            "vision", "vision.backends", "vision.documents", "vision.strips", "vision.synth"]
 
 [tool.setuptools.package-data]
 experiments = ["examples/*.csv"]
+vision = ["strips/kits/*.json"]
 
 [tool.pytest.ini_options]
 addopts = "-ra --strict-markers"
@@ -104,7 +106,7 @@ norecursedirs = ["apps", ".venv", "node_modules", "build", "dist", "*.egg-info",
 
 [tool.coverage.run]
 branch = true
-source = ["pipeline", "build_report", "supabase_pipeline", "experiments", "farmer_screening", "reports", "decision_layer"]
+source = ["pipeline", "build_report", "supabase_pipeline", "experiments", "farmer_screening", "reports", "decision_layer", "vision"]
 
 [tool.coverage.report]
 show_missing = true
