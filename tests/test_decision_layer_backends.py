@@ -118,7 +118,7 @@ class FakeDecider:
                     ans[qid] = {"type": "choice", "choice": labels[0], "probabilities": {k: (0.7 if i == 0 else 0.3 / (len(labels) - 1)) for i, k in enumerate(labels)}, "confidence": 0.7}
                 elif q["type"] == "score":
                     n = len(q["criteria"])
-                    ans[qid] = {"type": "score", "score": 1.5, "probabilities": {str(i): 1 / n for i in range(n)}, "confidence": 0.2}
+                    ans[qid] = {"type": "score", "score": (n - 1) / 2, "probabilities": {str(i): 1 / n for i in range(n)}, "confidence": 0.2}
                 else:
                     ans[qid] = {"type": "noul", "noul": 0.3}
             out.append({"answers": ans, "usage": {}})
@@ -158,7 +158,8 @@ def jev_transport(sent):
                                 "probabilities": {k: (0.9 if i == 0 else 0.1 / (len(labels) - 1)) for i, k in enumerate(labels)}}
             elif q["type"] == "score":
                 n = len(q["criteria"])
-                answers[qid] = {"type": "score", "score": 3.0, "confidence": 0.5, "legend": {}, "probabilities": {str(i): 1 / n for i in range(n)}}
+                answers[qid] = {"type": "score", "score": 3.0, "confidence": 0.9, "legend": {},
+                                "probabilities": {str(i): (0.9 if i == 3 else 0.1 / (n - 1)) for i in range(n)}}
         return {"model": "jev-1.14.0", "answers": answers, "usage": {"input_tokens": 100, "output_tokens": 5}}
 
     return transport
@@ -203,3 +204,72 @@ def test_answer_from_wire_validates():
     with pytest.raises(BackendError):
         answer_from_wire(n, {"noul": 1.5})
     assert json.dumps(answer_from_wire(n, {"noul": 0.25}).to_dict())
+
+
+# ---------------------------------------------------------------- S2: wire-answer validation
+import math  # noqa: E402
+
+from decision_layer.core import BackendError, DecisionResponse, InvalidAnswerError  # noqa: E402
+
+CHOICE_Q = Question("c", "choice", "x", {"a": "A", "b": "B"})
+SCORE_Q = Question("s", "score", "x", ("l0", "l1", "l2"))
+
+
+@pytest.mark.parametrize("wire", [
+    {"choice": "a", "probabilities": {"a": float("nan"), "b": 0.5}},
+    {"choice": "a", "probabilities": {"a": float("inf"), "b": 0.0}},
+    {"choice": "a", "probabilities": {"a": 1.5, "b": -0.5}},
+    {"choice": "a", "probabilities": {"a": 0.2, "b": 0.2}},
+    {"choice": "a", "probabilities": {"a": 0.9, "b": 0.9}},
+    {"choice": "a", "probabilities": {}},
+    {"choice": "z", "probabilities": {"a": 0.5, "b": 0.5}},
+    {"choice": "a", "probabilities": {"a": 0.5, "zz": 0.5}},
+])
+def test_invalid_choice_answers_are_rejected(wire):
+    with pytest.raises(InvalidAnswerError):
+        answer_from_wire(CHOICE_Q, wire)
+
+
+@pytest.mark.parametrize("wire", [
+    {"score": float("nan"), "probabilities": {"0": 0.5, "1": 0.5}},
+    {"score": 1.9, "probabilities": {"0": 0.9, "1": 0.1}},  # inconsistent with the probabilities (expected 0.1)
+    {"score": 0.0, "probabilities": {"0": 0.3, "1": 0.3}},  # does not sum to 1
+    {"score": 0.5, "probabilities": {"0": 0.5, "7": 0.5}},  # level out of range
+    {"score": 3.0, "probabilities": {"0": 0.0, "1": 0.0, "2": 1.0}},
+    {"score": 1.0, "probabilities": {"0": 2.0, "1": -1.0}},
+])
+def test_invalid_score_answers_are_rejected(wire):
+    with pytest.raises(InvalidAnswerError):
+        answer_from_wire(SCORE_Q, wire)
+
+
+def test_valid_answers_still_pass_and_noul_rejects_nan():
+    assert answer_from_wire(CHOICE_Q, {"choice": "a", "probabilities": {"a": 0.7, "b": 0.3}}).confidence == 0.7
+    ok = answer_from_wire(SCORE_Q, {"score": 1.0, "probabilities": {"0": 0.25, "1": 0.5, "2": 0.25}})
+    assert ok.value == 1.0
+    for bad in (float("nan"), 2.0, -0.1, math.inf):
+        with pytest.raises(InvalidAnswerError):
+            answer_from_wire(Question("n", "noul", "x"), {"noul": bad})
+    assert issubclass(InvalidAnswerError, BackendError)
+
+
+def test_invalid_backend_answer_falls_back_to_rules_and_escalates():
+    from _dl_fakes import FARMER_ALERT
+
+    from decision_layer import DecisionLayer, Pseudonymiser, farmer_alert_request
+    from decision_layer.backends.base import Backend
+
+    class Broken(Backend):
+        name = "broken"
+
+        def model_version(self):
+            return "b"
+
+        def _decide_many(self, requests):
+            return [DecisionResponse({"x": answer_from_wire(CHOICE_Q, {"choice": "a", "probabilities": {"a": 9, "b": 0}})},
+                                     "broken", "b") for _ in requests]
+
+    layer = DecisionLayer(Broken())
+    d = layer.assess_case(farmer_alert_request(FARMER_ALERT, Pseudonymiser("s")))
+    assert d.degraded and d.escalate_to_human and "backend_returned_invalid_answer" in d.notes
+    assert d.backend == "rule" and not d.lowered

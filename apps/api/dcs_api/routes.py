@@ -82,12 +82,22 @@ def create_farmer(body: FarmerIn, p: Principal = Depends(farmer_admin), db: Sess
 def ingest(body: BatchIn, request: Request, p: Principal = Depends(secretary), db: Session = Depends(get_db)):
     if p.device_id is None or p.society_id is None:
         raise HTTPException(403, "This key is not bound to a device; ingestion needs a device-bound key")
-    out = services.ingest_batch(db, p, body.records, request.app.state.scorer, request.app.state.decision)
-    audit(db, p, "collections.ingest", "device", p.device_id, p.society_id,
-          {"received": len(body.records), "created": out["created"], "alerts_created": out["alerts_created"],
-           "statuses": _count([r["status"] for r in out["results"]]),
-           **({"decision_layer": out["decision"]} if out.get("decision") else {})})
-    db.commit()
+    hook = request.app.state.decision
+    flush = getattr(hook, "flush_audit", None)
+    try:
+        out = services.ingest_batch(db, p, body.records, request.app.state.scorer, hook)
+        audit(db, p, "collections.ingest", "device", p.device_id, p.society_id,
+              {"received": len(body.records), "created": out["created"], "alerts_created": out["alerts_created"],
+               "statuses": _count([r["status"] for r in out["results"]]),
+               **({"decision_layer": out["decision"]} if out.get("decision") else {})})
+        db.commit()
+    except BaseException:
+        if flush is not None:
+            db.rollback()
+            flush(db, "rolled_back")  # the decision happened but its alert was not stored
+        raise
+    if flush is not None:  # only now is it true that the alerts these decisions describe exist
+        flush(db, "committed")
     return out
 
 

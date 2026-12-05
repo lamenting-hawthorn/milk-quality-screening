@@ -161,7 +161,7 @@ def generate_alerts(db: Session, p: Principal, records: list[CollectionRecord], 
             out[rec.id] = out.get(rec.id, 0) + 1
     if decision is not None and created_alerts:
         try:
-            result = decision.annotate(created_alerts)
+            result = decision.annotate(created_alerts, db.info.setdefault("decision_audit_pending", []))
         except Exception:  # noqa: BLE001 - the layer is advisory; ingest must never fail because of it
             logging.getLogger(__name__).exception("decision layer failed; alerts stored without annotation")
             result = {"annotated": 0, "error": True}

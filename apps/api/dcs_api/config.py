@@ -14,7 +14,11 @@ class Settings:
     # Decision layer (see dcs_api/decision.py): rule (default) | laya | pplx | jev | off
     decision_backend: str = field(default_factory=lambda: os.getenv("DCS_DECISION_BACKEND", "rule"))
     decision_audit_path: str | None = field(default_factory=lambda: os.getenv("DCS_DECISION_AUDIT") or None)
-    decision_salt: str | None = field(default_factory=lambda: os.getenv("DCS_DECISION_SALT") or None)
+    decision_salt: str | None = field(
+        default_factory=lambda: os.getenv("DCS_DECISION_SALT") or os.getenv("DECISION_LAYER_SALT") or None)
+    # Wall-clock budget (seconds) for the configured decision model inside one ingest request. After it, the remaining
+    # alerts get the deterministic rule mapping and are marked for re-scoring. 0 = never run a model inline.
+    decision_budget_s: float = field(default_factory=lambda: float(os.getenv("DCS_DECISION_BUDGET_S", "2.0")))
     cors_origins: list[str] = field(
         default_factory=lambda: os.getenv("DCS_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",")
     )

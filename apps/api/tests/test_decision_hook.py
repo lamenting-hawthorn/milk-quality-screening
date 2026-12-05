@@ -4,10 +4,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from conftest import rec  # noqa: E402
 from dcs_api.config import Settings  # noqa: E402
 from dcs_api.decision import build_decision_hook  # noqa: E402
 from dcs_api.main import create_app  # noqa: E402
-from test_api import _make_alert  # noqa: E402
+from test_api import _make_alert, post_batch  # noqa: E402
 
 
 def _alerts(world, key):
@@ -84,7 +85,7 @@ def test_hook_exception_never_fails_ingest(world):
     class Boom:
         backend_name = "boom"
 
-        def annotate(self, pairs):
+        def annotate(self, pairs, pending=None):
             raise RuntimeError("nope")
 
     world.app.state.decision = Boom()
@@ -149,3 +150,111 @@ def test_missing_package_disables_the_default_hook_but_not_an_explicit_model(mon
     assert mod.build_decision_hook("rule") is None
     with pytest.raises(ImportError):
         mod.build_decision_hook("laya")
+
+
+# ---------------------------------------------------------------- S6: latency budget, S3: audit after commit
+import time  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
+
+
+def _slow_model(delay):
+    from decision_layer import Answer, Backend, DecisionResponse
+
+    class Slow(Backend):
+        name = "slowmodel"
+
+        def model_version(self):
+            return "slow-1"
+
+        def _decide_many(self, requests):
+            time.sleep(delay)
+            ans = {"priority": Answer("priority", "score", 1.0, {"0": 0.0, "1": 1.0, "2": 0.0, "3": 0.0, "4": 0.0}, 1.0),
+                   "next_action": Answer("next_action", "choice", "re_test", {"re_test": 0.9, "lab_sample": 0.05, "monitor": 0.05}, 0.9)}
+            return [DecisionResponse(ans, self.name, "slow-1") for _ in requests]
+
+    return Slow()
+
+
+def _pairs(n):
+    def pair(i):
+        a = SimpleNamespace(scorer="farmer_screening", severity="watch", score=1.4, society_id="soc", day="2026-11-03",
+                            details={"action": "re-test", "reason_codes": ["LOW_SNF"], "fat_vs_usual": -0.1,
+                                     "snf_vs_usual": -0.1, "clr_vs_usual": 0.0, "volume_vs_usual": 0.0})
+        return a, SimpleNamespace(farmer_code=f"{i:03d}")
+    return [pair(i) for i in range(n)]
+
+
+def test_model_inference_is_bounded_by_the_ingest_time_budget():
+    import decision_layer as dl
+
+    hook = build_decision_hook("rule", salt="s", budget_s=0.6)
+    hook.layer = dl.DecisionLayer(_slow_model(0.4))  # 50 alerts at 5 per chunk would take 4 s unbudgeted
+    pairs, pending = _pairs(50), []
+    t0 = time.monotonic()
+    summary = hook.annotate(pairs, pending)
+    elapsed = time.monotonic() - t0
+    assert elapsed < 1.5, elapsed
+    ds = [a.details["decision_layer"] for a, _ in pairs]
+    by_model = [d for d in ds if d["backend"] == "slowmodel"]
+    late = [d for d in ds if d.get("rescore_pending")]
+    assert 0 < len(by_model) <= 10 and len(late) == 50 - len(by_model) == summary["rescore_pending"]
+    assert all(d["backend"] == "rule" and d["requested_backend"] == "slowmodel" for d in late)
+    assert summary["annotated"] == 50 and len(pending) == 50  # every alert has exactly one prepared audit record
+
+
+def test_zero_budget_never_calls_the_model_inline():
+    import decision_layer as dl
+
+    hook = build_decision_hook("rule", salt="s", budget_s=0.0)
+    model = _slow_model(0.0)
+    hook.layer = dl.DecisionLayer(model)
+    pairs = _pairs(3)
+    hook.annotate(pairs, [])
+    assert all(a.details["decision_layer"]["rescore_pending"] for a, _ in pairs)
+
+
+def test_rescore_pending_runs_the_model_later(world):
+    from sqlalchemy.orm import Session
+
+    import decision_layer as dl
+
+    hook = build_decision_hook("rule", salt="s", budget_s=0.0)
+    hook.layer = dl.DecisionLayer(_slow_model(0.0))
+    world.app.state.decision = hook
+    _make_alert(world)
+    assert _alerts(world, "sec1")[0]["decision"]["rescore_pending"] is True
+    with Session(world.app.state.engine) as db:
+        assert hook.rescore_pending(db) == 1
+    d = _alerts(world, "sec1")[0]["decision"]
+    assert d["backend"] == "slowmodel" and not d.get("rescore_pending")
+
+
+def test_decision_audit_is_written_only_after_the_transaction_commits(world, tmp_path, monkeypatch):
+    import pytest
+    from dcs_api import routes
+
+    from decision_layer import JsonlAuditSink, verify_chain
+
+    path = tmp_path / "dl.jsonl"
+    world.app.state.decision = build_decision_hook("rule", audit_path=str(path), salt="s")
+    seen = []
+    real_audit = routes.audit
+
+    def spy(*a, **kw):  # runs just before commit: nothing may have been written to the decision audit yet
+        seen.append(len(JsonlAuditSink(path).read()))
+        return real_audit(*a, **kw)
+
+    monkeypatch.setattr(routes, "audit", spy)
+    _make_alert(world)
+    recs = JsonlAuditSink(path).read()
+    assert seen == [0] or seen[0] == 0
+    assert len(recs) == 1 and recs[0]["transaction"] == "committed" and verify_chain(recs)["ok"]
+
+    def failing(*a, **kw):
+        raise RuntimeError("database went away")
+
+    monkeypatch.setattr(routes, "audit", failing)
+    with pytest.raises(RuntimeError):
+        post_batch(world, "sec1", [rec(9, fat=2.3, snf=7.3, minutes=9 * 1440)])
+    recs = JsonlAuditSink(path).read()
+    assert [r["transaction"] for r in recs] == ["committed", "rolled_back"] and verify_chain(recs)["ok"]

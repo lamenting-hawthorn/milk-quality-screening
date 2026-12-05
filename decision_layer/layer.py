@@ -13,7 +13,7 @@ from typing import Sequence
 from decision_layer.audit import AuditLog
 from decision_layer.backends import RuleBackend, build_backend
 from decision_layer.backends.base import Backend
-from decision_layer.core import BackendError, DecisionRequest, DecisionResponse
+from decision_layer.core import BackendError, DecisionRequest, DecisionResponse, InvalidAnswerError
 from decision_layer.policy import CaseDecision, SafetyPolicy, TriageDecision, answers_for_audit
 
 log = logging.getLogger(__name__)
@@ -44,18 +44,23 @@ class DecisionLayer:
         return cls(backend, audit=AuditLog(JsonlAuditSink(path)) if path else None)
 
     # ------------------------------------------------------------------ internals
-    def _run(self, requests: Sequence[DecisionRequest]) -> tuple[list[DecisionResponse], str | None]:
+    def _run(self, requests: Sequence[DecisionRequest]) -> tuple[list[DecisionResponse], str | None, bool]:
+        """(responses, error text or None, whether the failure was an invalid answer)."""
         ok, reason = self.backend.available()
         try:
             if not ok:
                 raise BackendError(reason)
-            return self.backend.decide_many(requests), None
+            return self.backend.decide_many(requests), None, False
         except Exception as exc:  # any backend failure degrades to the deterministic mapping, never to no answer
             log.warning("decision backend %s failed (%r); falling back to %s", self.backend.name, exc, self.fallback.name)
-            return self.fallback.decide_many(requests), f"{type(exc).__name__}: {exc}"
+            return self.fallback.decide_many(requests), f"{type(exc).__name__}: {exc}", isinstance(exc, InvalidAnswerError)
 
-    def _audit(self, request: DecisionRequest, response: DecisionResponse, decision, error: str | None) -> dict:
-        return self.audit.record(
+    def _audit(self, request: DecisionRequest, response: DecisionResponse, decision, error: str | None,
+               pending: list | None = None) -> dict:
+        """Write the audit record now, or (``pending`` given) only prepare it so the caller can write it after its own
+        transaction outcome is known: :meth:`flush_pending`."""
+        emit = self.audit.record if pending is None else self.audit.prepare
+        rec = emit(
             kind=request.kind,
             case_ref=request.case_ref,
             backend=response.backend,
@@ -69,19 +74,42 @@ class DecisionLayer:
             degraded=error is not None,
             error=error,
         )
+        if pending is not None:
+            pending.append(rec)
+        return rec
+
+    def flush_pending(self, pending: list, transaction: str) -> int:
+        """Write prepared audit records, stamped ``transaction`` (``committed`` or ``rolled_back``). Returns the count."""
+        n = 0
+        while pending:
+            self.audit.write_prepared(pending.pop(0), transaction=transaction)
+            n += 1
+        return n
+
+    @staticmethod
+    def _escalate_if_invalid(decision, invalid: bool):
+        """An invalid backend answer is a backend failure: the rule fallback answered, and a person must look."""
+        from dataclasses import replace
+
+        if not invalid:
+            return decision
+        extra = {"needs_human_followup": True} if hasattr(decision, "needs_human_followup") else {}
+        return replace(decision, escalate_to_human=True, notes=(*decision.notes, "backend_returned_invalid_answer"), **extra)
 
     # ------------------------------------------------------------------ public
-    def assess_cases(self, requests: Sequence[DecisionRequest]) -> list[CaseDecision]:
-        """Priority / next action for already-flagged cases. Order of results matches the requests."""
+    def assess_cases(self, requests: Sequence[DecisionRequest], pending: list | None = None) -> list[CaseDecision]:
+        """Priority / next action for already-flagged cases. Order of results matches the requests.
+
+        With ``pending`` (a list) audit records are prepared but not written; see :meth:`flush_pending`."""
         from dataclasses import replace
 
         if not requests:
             return []
-        responses, error = self._run(requests)
+        responses, error, invalid = self._run(requests)
         out = []
         for req, resp in zip(requests, responses):
-            decision = self.policy.apply_case(req.state, resp)
-            rec = self._audit(req, resp, decision, error)
+            decision = self._escalate_if_invalid(self.policy.apply_case(req.state, resp), invalid)
+            rec = self._audit(req, resp, decision, error, pending)
             out.append(replace(decision, case_ref=req.case_ref, inputs_hash=req.inputs_hash(),
                                audit_id=rec["audit_id"], degraded=error is not None))
         return out
@@ -95,10 +123,10 @@ class DecisionLayer:
 
         if not requests:
             return []
-        responses, error = self._run(requests)
+        responses, error, invalid = self._run(requests)
         out = []
         for req, resp in zip(requests, responses):
-            decision = self.policy.apply_text(resp)
+            decision = self._escalate_if_invalid(self.policy.apply_text(resp), invalid)
             rec = self._audit(req, resp, decision, error)
             out.append(replace(decision, case_ref=req.case_ref, inputs_hash=req.inputs_hash(),
                                audit_id=rec["audit_id"], degraded=error is not None))

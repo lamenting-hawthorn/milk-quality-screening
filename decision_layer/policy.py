@@ -10,7 +10,9 @@ Invariants (each has a test):
 2. **Low confidence escalates.** If the weakest answer's confidence is below ``min_confidence`` (or an answer is
    missing or out of schema, or the backend reports ``route == "review"``), the engine's own values stand and the
    case is flagged ``escalate_to_human``.
-3. **Floors.** A PERSISTENT engine alert is never lowered below ``re_test`` / priority 3.
+3. **Floors.** A PERSISTENT engine alert is never lowered by the layer below ``re_test`` / priority 3, but the floor is
+   capped at the engine's own value: it limits lowering and never raises anything. An engine value already below the
+   floor stands and the case is escalated to a human.
 4. **Alerts are never dropped.** The layer sees only cases an engine already flagged and returns an annotation.
 5. **Text is only routed.** Triage never acts against a sender; adulteration reports and payment disputes always get
    a human follow-up regardless of model confidence.
@@ -18,6 +20,7 @@ Invariants (each has a test):
 
 from __future__ import annotations
 
+import math
 from dataclasses import asdict, dataclass, field
 from typing import Any, Mapping
 
@@ -26,6 +29,13 @@ from decision_layer.core import Answer, DecisionResponse
 from decision_layer.questions import ACTION_SEVERITY, ACTIONS, ALWAYS_HUMAN_CATEGORIES
 
 POLICY_VERSION = "decision-policy-v1"
+
+
+def _is_finite(x) -> bool:
+    try:
+        return math.isfinite(float(x))
+    except (TypeError, ValueError):
+        return False
 
 
 @dataclass(frozen=True)
@@ -54,7 +64,7 @@ class SafetyPolicy:
         layer_priority = layer_action = None
         confidence = 0.0
 
-        if pa is None or aa is None or aa.value not in ACTIONS:
+        if pa is None or aa is None or aa.value not in ACTIONS or not _is_finite(pa.value):
             escalate = True
             notes.append("answer_missing_or_out_of_schema")
         else:
@@ -64,7 +74,7 @@ class SafetyPolicy:
             if any(a.meta.get("route") == "review" for a in (pa, aa)):
                 escalate = True
                 notes.append("backend_routed_to_review")
-            if confidence < self.min_confidence:
+            if not (math.isfinite(confidence) and confidence >= self.min_confidence):  # NaN must escalate
                 escalate = True
                 notes.append("low_confidence")
             else:
@@ -93,14 +103,27 @@ class SafetyPolicy:
                         notes.append("priority_not_lowered")
 
         if "PERSISTENT" in state.get("engine", {}).get("reason_codes", []):
-            if ACTION_SEVERITY[final_action] < ACTION_SEVERITY[self.persistent_floor_action]:
-                final_action = self.persistent_floor_action
+            # The floor limits how far the layer may LOWER a persistent alert; it never raises above the engine's own values.
+            floor_a = min(ACTION_SEVERITY[self.persistent_floor_action], ACTION_SEVERITY[eng_action])
+            if ACTION_SEVERITY[final_action] < floor_a:
+                final_action = next(a for a in ACTIONS if ACTION_SEVERITY[a] == floor_a)
                 notes.append("persistent_floor_action")
-            if final_priority < self.persistent_floor_priority:
-                final_priority = self.persistent_floor_priority
+            floor_p = min(self.persistent_floor_priority, eng_priority)
+            if final_priority < floor_p:
+                final_priority = floor_p
                 notes.append("persistent_floor_priority")
-        lowered = lowered and (final_action, final_priority) != (eng_action, eng_priority)
-        assert final_priority <= eng_priority or "PERSISTENT" in state.get("engine", {}).get("reason_codes", [])
+            if (ACTION_SEVERITY[eng_action] < ACTION_SEVERITY[self.persistent_floor_action]
+                    or eng_priority < self.persistent_floor_priority):
+                escalate = True  # the engine itself rated a persistent alert below the floor: a person should look
+                notes.append("persistent_alert_engine_below_floor")
+        action_lowered = final_action != eng_action
+        priority_lowered = final_priority != eng_priority
+        lowered = action_lowered or priority_lowered
+        if ACTION_SEVERITY[final_action] > ACTION_SEVERITY[eng_action] or final_priority > eng_priority:
+            # explicit check (not an assert: asserts vanish under python -O). Fail safe to the engine's own values.
+            final_action, final_priority, lowered, action_lowered, priority_lowered = eng_action, eng_priority, False, False, False
+            escalate = True
+            notes.append("policy_invariant_violated_engine_values_restored")
         return CaseDecision(
             final_priority=final_priority,
             final_next_action=final_action,
@@ -113,6 +136,8 @@ class SafetyPolicy:
             confidence=round(confidence, 4),
             escalate_to_human=escalate,
             lowered=lowered,
+            action_lowered=action_lowered,
+            priority_lowered=priority_lowered,
             notes=tuple(notes),
             backend=response.backend,
             model_version=response.model_version,
@@ -130,10 +155,13 @@ class SafetyPolicy:
             notes.append("answer_missing_or_out_of_schema")
         else:
             category, conf = str(cat.value), cat.confidence
-            if conf < self.min_confidence:
+            if not (math.isfinite(conf) and conf >= self.min_confidence):
                 escalate = True
                 notes.append("low_confidence")
         p_human = None if hum is None else float(hum.value)
+        if p_human is not None and not math.isfinite(p_human):
+            p_human, escalate = None, True
+            notes.append("non_finite_answer")
         followup = escalate or (p_human is None) or p_human >= self.needs_human_threshold
         if category in ALWAYS_HUMAN_CATEGORIES:
             followup = True
@@ -170,6 +198,8 @@ class CaseDecision:
     backend: str
     model_version: str
     latency_ms: float
+    action_lowered: bool = False
+    priority_lowered: bool = False
     case_ref: str = ""
     inputs_hash: str = ""
     audit_id: str = ""

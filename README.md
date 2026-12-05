@@ -123,7 +123,8 @@ fields (alert messages, resolutions, notes) are never rendered or sent to a mode
 `decision_layer` is an optional "System One" layer above the engines: given a case an engine has already flagged, it answers typed questions
 (priority 1-5, re-test / lab sample / monitor, and triage of English, Hindi and Gujarati messages) with probabilities and a confidence, using an
 on-premises Laya model by default, an optional GPU model, an optional cloud API (off by default, data would leave the union's servers) or a
-deterministic rule fallback. It can only lower or route to a human, never raise severity or penalise, and every decision is audited.
+deterministic rule fallback. It is built so the final priority and action never exceed the engine's own (it can lower them, within limits, or route to a human), it has no
+reject or penalty action, and every decision is audited.
 See [docs/decision-layer.md](docs/decision-layer.md); `decision-layer-eval` runs experiment M7 on synthetic data.
 
 ## Phone-photo vision (optional)

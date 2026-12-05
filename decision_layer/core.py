@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
@@ -16,6 +17,10 @@ QUESTION_TYPES = ("choice", "score", "noul")
 
 class BackendError(RuntimeError):
     """A backend could not produce a valid answer (unavailable, transport error, out-of-schema answer)."""
+
+
+class InvalidAnswerError(BackendError):
+    """The backend answered, but the answer is not a valid one (NaN, out of range, not a distribution, wrong schema)."""
 
 
 @dataclass(frozen=True)
@@ -112,26 +117,56 @@ class DecisionResponse:
     meta: Mapping[str, Any] = field(default_factory=dict)
 
 
+PROB_SUM_TOLERANCE = 0.05  # probabilities are rounded by some backends; anything further from 1 is not a distribution
+SCORE_TOLERANCE = 0.25  # |reported score - expected level under the probabilities| allowed (rounding of the wire values)
+
+
+def _prob(value: Any, where: str) -> float:
+    p = float(value)
+    if not math.isfinite(p) or not 0.0 <= p <= 1.0:
+        raise InvalidAnswerError(f"{where}: probability {value!r} is not a finite number in [0, 1]")
+    return p
+
+
+def _check_distribution(qid: str, probs: Mapping[str, float]) -> None:
+    if not probs:
+        raise InvalidAnswerError(f"{qid}: no probabilities supplied")
+    total = sum(probs.values())
+    if abs(total - 1.0) > PROB_SUM_TOLERANCE:
+        raise InvalidAnswerError(f"{qid}: probabilities sum to {total:.4f}, not 1")
+
+
 def answer_from_wire(question: Question, wire: Mapping[str, Any]) -> Answer:
-    """Convert a Laya/pplx/Jev answer object into an ``Answer``, refusing anything outside the question's schema."""
+    """Convert a Laya/pplx/Jev answer object into an ``Answer``, refusing anything outside the question's schema.
+
+    Non-finite numbers, probabilities outside [0, 1], distributions that do not sum to 1 (within a small tolerance) and
+    scores inconsistent with their probabilities raise :class:`InvalidAnswerError`; the decision layer treats that as a
+    backend failure (rule fallback, escalate to a human).
+    """
     try:
         if question.type == "choice":
-            probs = {str(k): float(v) for k, v in wire["probabilities"].items()}
+            probs = {str(k): _prob(v, question.id) for k, v in wire["probabilities"].items()}
             label = str(wire["choice"])
             if label not in question.criteria or set(probs) - set(question.criteria):
-                raise BackendError(f"{question.id}: answer {label!r} is not one of {list(question.criteria)}")
-            conf = max(probs.values()) if probs else float(wire.get("confidence", 0.0))
-            return Answer(question.id, "choice", label, probs, conf)
+                raise InvalidAnswerError(f"{question.id}: answer {label!r} is not one of {list(question.criteria)}")
+            _check_distribution(question.id, probs)
+            return Answer(question.id, "choice", label, probs, max(probs.values()))
         if question.type == "score":
-            probs = {str(k): float(v) for k, v in wire["probabilities"].items()}
             levels = len(question.criteria)
+            probs = {str(k): _prob(v, question.id) for k, v in wire["probabilities"].items()}
+            if set(probs) - {str(i) for i in range(levels)}:
+                raise InvalidAnswerError(f"{question.id}: probability keys {sorted(probs)} are not levels 0..{levels - 1}")
+            _check_distribution(question.id, probs)
             value = float(wire["score"])
-            if not 0.0 <= value <= levels - 1 or len(probs) > levels:
-                raise BackendError(f"{question.id}: score {value} outside 0..{levels - 1}")
+            if not math.isfinite(value) or not 0.0 <= value <= levels - 1:
+                raise InvalidAnswerError(f"{question.id}: score {value} outside 0..{levels - 1}")
+            expected = sum(int(k) * v for k, v in probs.items()) / sum(probs.values())
+            if abs(value - expected) > SCORE_TOLERANCE:
+                raise InvalidAnswerError(f"{question.id}: score {value} inconsistent with probabilities (expected {expected:.2f})")
             return Answer(question.id, "score", value, probs, max(probs.values()))
         p = float(wire["noul"])
-        if not 0.0 <= p <= 1.0:
-            raise BackendError(f"{question.id}: noul {p} outside [0, 1]")
+        if not math.isfinite(p) or not 0.0 <= p <= 1.0:
+            raise InvalidAnswerError(f"{question.id}: noul {p} outside [0, 1]")
         return Answer(question.id, "noul", p, {"false": 1.0 - p, "true": p}, max(p, 1.0 - p))
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
-        raise BackendError(f"{question.id}: malformed answer from backend ({exc!r})") from exc
+        raise InvalidAnswerError(f"{question.id}: malformed answer from backend ({exc!r})") from exc

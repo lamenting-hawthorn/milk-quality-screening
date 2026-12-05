@@ -101,15 +101,12 @@ def test_invariant_final_never_exceeds_engine_over_random_answers():
         eng_p, eng_a = engine_baseline(r.state)
         answers = case_answers(rng.randint(1, 5), rng.choice(ACTIONS), rng.choice([0.34, 0.5, 0.65, 0.8, 0.99]))
         d = policy.apply_case(r.state, DecisionResponse(answers, "scripted", "v"))
-        persistent = "PERSISTENT" in r.state["engine"]["reason_codes"]
         assert d.final_next_action in ACTIONS
         assert 1 <= d.final_priority <= 5
-        if not persistent:
-            assert d.final_priority <= eng_p and ACTION_SEVERITY[d.final_next_action] <= ACTION_SEVERITY[eng_a]
-        else:  # the only way up is the floor, and the floor never exceeds re_test / priority 3
-            assert d.final_priority <= max(eng_p, policy.persistent_floor_priority)
-            assert ACTION_SEVERITY[d.final_next_action] <= max(ACTION_SEVERITY[eng_a], ACTION_SEVERITY["re_test"])
-        assert not (d.lowered and (d.final_priority, d.final_next_action) == (eng_p, eng_a))
+        # on EVERY field and for persistent alerts too: never above the engine
+        assert d.final_priority <= eng_p and ACTION_SEVERITY[d.final_next_action] <= ACTION_SEVERITY[eng_a]
+        assert d.lowered == ((d.final_priority, d.final_next_action) != (eng_p, eng_a))
+        assert d.action_lowered == (d.final_next_action != eng_a) and d.priority_lowered == (d.final_priority != eng_p)
 
 
 def test_policy_rejects_inconsistent_thresholds():
@@ -225,3 +222,69 @@ def test_no_output_action_can_reject_or_penalise():
     for word in ("reject milk", "penalt", "fine ", "ban", "suspend"):
         assert word not in wire.replace("no option rejects milk or penalises", "")
     assert list(itertools.chain(questions.ACTIONS))
+
+
+def persistent_state(action="monitor", label="MONITOR"):
+    return {"case_type": "society_case", "scope": "SOCIETY",
+            "engine": {"action": action, "priority_label": label, "reason_codes": ["PERSISTENT"]}}
+
+
+def test_persistent_floor_never_raises_above_the_engine():
+    state = persistent_state()  # engine: monitor / priority 1, flagged persistent
+    assert engine_baseline(state) == (1, "monitor")
+    d = SafetyPolicy().apply_case(state, DecisionResponse(case_answers(1, "monitor", 0.95), "scripted", "v"))
+    assert (d.final_priority, d.final_next_action) == (1, "monitor")  # previously raised to priority 3 / re_test
+    assert not d.lowered and not d.action_lowered and not d.priority_lowered
+    assert d.escalate_to_human and "persistent_alert_engine_below_floor" in d.notes
+
+
+def test_lowered_is_computed_per_field():
+    # engine: lab_sample / priority 4 (persistent); layer lowers only the priority, action stays
+    r = req()
+    eng_p, eng_a = engine_baseline(r.state)
+    d = SafetyPolicy().apply_case(r.state, DecisionResponse(case_answers(eng_p - 1, eng_a, 0.95), "scripted", "v"))
+    assert d.priority_lowered and not d.action_lowered and d.lowered
+    # a floor that cancels the priority drop leaves nothing lowered; a lowered action is still reported
+    state = persistent_state("lab_sample", "REVIEW")  # priority 3
+    d = SafetyPolicy().apply_case(state, DecisionResponse(case_answers(1, "re_test", 0.95), "scripted", "v"))
+    assert d.final_next_action == "re_test" and d.action_lowered and not d.priority_lowered and d.lowered
+
+
+def test_invariant_is_an_explicit_check_not_an_assert():
+    import ast
+    import inspect
+    import subprocess
+    import sys
+
+    import decision_layer.policy as pol
+
+    tree = ast.parse(inspect.getsource(pol))
+    assert not [n for n in ast.walk(tree) if isinstance(n, ast.Assert)]  # asserts vanish under python -O
+    code = ("from decision_layer.policy import SafetyPolicy\nfrom decision_layer.core import DecisionResponse\n"
+            "import sys; sys.path.insert(0, 'tests')\nfrom _dl_fakes import case_answers\n"
+            "st={'case_type':'society_case','scope':'SOCIETY','engine':{'action':'monitor','priority_label':'MONITOR',"
+            "'reason_codes':['PERSISTENT']}}\n"
+            "d=SafetyPolicy().apply_case(st, DecisionResponse(case_answers(1,'monitor',0.95),'s','v'))\n"
+            "print(d.final_priority, d.final_next_action)")
+    out = subprocess.run([sys.executable, "-O", "-c", code], capture_output=True, text=True, check=True).stdout.strip()
+    assert out == "1 monitor"
+
+
+def test_nan_confidence_or_value_escalates_and_keeps_engine_values():
+    nan = float("nan")
+    a = case_answers(2, "re_test", 0.9)
+    a["priority"] = Answer("priority", "score", 1.0, {"0": 0.5, "1": 0.5}, nan)
+    d = decide(a, **NO_PERSIST)
+    assert d.escalate_to_human and "low_confidence" in d.notes and not d.lowered
+    assert (d.final_priority, d.final_next_action) == (d.engine_priority, d.engine_next_action)
+    b = case_answers(2, "re_test", 0.9)
+    b["priority"] = Answer("priority", "score", nan, {"0": 1.0}, 0.9)
+    d = decide(b, **NO_PERSIST)
+    assert d.escalate_to_human and not d.lowered
+    t = triage_answers("other", 0.9, 0.1)
+    t["text_triage"] = Answer("text_triage", "choice", "other", {"other": 1.0}, nan)
+    out = SafetyPolicy().apply_text(DecisionResponse(t, "b", "v"))
+    assert out.escalate_to_human and out.needs_human_followup
+    t2 = triage_answers("other", 0.9, nan)
+    out = SafetyPolicy().apply_text(DecisionResponse(t2, "b", "v"))
+    assert out.escalate_to_human and out.needs_human_followup

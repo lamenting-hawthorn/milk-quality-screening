@@ -27,7 +27,8 @@ def create_app(settings: Settings | None = None, vision: VisionService | None = 
     app.state.session_factory = make_session_factory(engine)
     app.state.scorer = load_scorer(settings.scorer_spec)
     app.state.decision = build_decision_hook(
-        settings.decision_backend, settings.decision_audit_path, settings.decision_salt)
+        settings.decision_backend, settings.decision_audit_path, settings.decision_salt,
+        budget_s=settings.decision_budget_s)
     app.state.notifier = StubNotifier()
     app.state.vision = vision or VisionService(settings)
     app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_methods=["*"],

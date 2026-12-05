@@ -41,7 +41,7 @@ Modules: `core.py` (typed request/response), `questions.py` (the schemas above),
 ```python
 from decision_layer import DecisionLayer, Pseudonymiser, farmer_alert_request, build_backend, text_request
 
-pseud = Pseudonymiser()                                   # set DECISION_LAYER_SALT for stable references
+pseud = Pseudonymiser()                                   # set DCS_DECISION_SALT for stable references
 layer = DecisionLayer(build_backend("laya"))              # or DecisionLayer.from_env()
 decisions = layer.assess_cases([farmer_alert_request(row, pseud) for row in result.alerts.to_dict("records")])
 decisions[0].final_priority, decisions[0].final_next_action, decisions[0].escalate_to_human
@@ -49,7 +49,7 @@ layer.triage_text(text_request("मशीन में रीडिंग गल
 ```
 
 Environment: `DECISION_LAYER_BACKEND` (`rule` default, `laya`, `pplx`, `jev`), `DECISION_LAYER_AUDIT` (JSONL path),
-`DECISION_LAYER_SALT` (secret for pseudonymous references), `DECISION_LAYER_ALLOW_CLOUD=1` and `TYPESAFE_API_KEY` (Jev only).
+`DCS_DECISION_SALT` (secret for pseudonymous references; `DECISION_LAYER_SALT` is accepted as an alias), `DECISION_LAYER_ALLOW_CLOUD=1` and `TYPESAFE_API_KEY` (Jev only).
 
 ## Case-to-state serialiser
 
@@ -167,13 +167,18 @@ construction, and it never lowers anything. Unmatched text is answered `other` w
 
 Enforced in `policy.py` and covered by tests (including a randomised property test of the invariants):
 
-1. **Lower or route, never raise.** The reference point is the engine's own priority and next action (`baseline.engine_baseline`).
+1. **Lower or route; nothing is raised above the engine, on any field.** The reference point is the engine's own priority and next action (`baseline.engine_baseline`).
    The layer may lower the action by at most one step (`lab_sample -> re_test -> monitor`) and the priority by at most two levels,
    and only when its confidence is at least `lower_min_confidence` (0.75). A suggestion that is *heavier* than the engine's is
-   ignored and the case is routed to a human instead. A larger drop than allowed is also routed to a human.
-2. **Low confidence escalates.** If the weakest answer's confidence is below `min_confidence` (0.60), or an answer is missing or outside the
-   schema, or a backend reports `route == "review"`, the engine's values stand and `escalate_to_human` is set.
-3. **Floor for persistent patterns.** An engine alert carrying the `PERSISTENT` code is never lowered below `re_test` and priority 3.
+   ignored and the case is routed to a human instead. A larger drop than allowed is also routed to a human. After all rules, an
+   explicit check (not an `assert`, so it also holds under `python -O`) restores the engine's own values and escalates if the final
+   action or priority were ever above the engine's. `lowered`, `action_lowered` and `priority_lowered` are computed per field.
+2. **Low confidence escalates.** If the weakest answer's confidence is below `min_confidence` (0.60), or is NaN, or an answer is missing or outside the
+   schema, or a backend reports `route == "review"`, the engine's values stand and `escalate_to_human` is set. A backend answer
+   that is itself invalid (non-finite or out-of-range probabilities, probabilities not summing to 1 within 0.05, a score more than
+   0.25 from the probabilities' expected level) raises `InvalidAnswerError`; that is a backend failure: the rule mapping answers
+   (`degraded: true`) and the case is escalated.
+3. **Floor for persistent patterns.** An engine alert carrying the `PERSISTENT` code is not lowered by the layer below `re_test` and priority 3, but the floor is capped at the engine's own values: it limits how far the layer can lower and never raises anything. If the engine itself rated a persistent alert below the floor, its values stand and the case is escalated.
 4. **No new actions.** The action space is `re_test / lab_sample / monitor`; nothing in the code or the question schemas can
    reject milk, stop collection or change a payment. Alerts are never removed, closed or hidden by the layer.
 5. **Text is only routed.** Triage never acts against a sender; adulteration reports and payment disputes always get a human
@@ -181,7 +186,8 @@ Enforced in `policy.py` and covered by tests (including a randomised property te
 6. **Audit.** Every decision writes one record: backend, requested backend (if it degraded), model version, policy version,
    SHA-256 of what the model saw, case reference, answers with probabilities, outcome, latency, error. Records are hash-chained
    (`verify_chain`), tamper-evident but not tamper-proof (same caveat as the API's chains: someone with write access can
-   recompute them; tail truncation needs external anchoring). Inputs are stored as hashes, never as text.
+   recompute them; tail truncation needs external anchoring). Inputs are stored as hashes, never as text. The JSONL writer takes an
+   exclusive `flock` and re-reads the tail hash under it, so several processes can append to one file (POSIX; use one writer on Windows).
 
 The thresholds are defaults chosen before any real data, not calibrated values. They must be revisited after M7 on real cases.
 
@@ -200,8 +206,13 @@ returns it as `decision` on `GET /v1/alerts` and `GET /v1/alerts/{id}`:
 The alert's own severity, score and message are not modified. Tenant scoping is unchanged (the hook only sees alerts created in
 the caller's own request) and the API audit log still records `collections.ingest`, now with a `decision_layer` summary (backend,
 model version, counts of annotated / escalated / lowered / degraded). Per-decision records go to `DCS_DECISION_AUDIT` (JSONL).
-At most 50 alerts per request use the configured backend (the rest get the rule mapping) so a model cannot stall ingest; a hook error
-never fails ingest. Set `DCS_DECISION_SALT` so case references are stable across restarts.
+A configured model runs inside the request only within a time budget (`DCS_DECISION_BUDGET_S`, default 2 seconds in total, at most
+50 alerts, checked and enforced per chunk of 5; `0` = never inline). Alerts not reached get the rule mapping and
+`"rescore_pending": true`; `DecisionHook.rescore_pending(db)` re-runs the model on them from a periodic job (no scheduler ships
+with the API). A model call that overruns is abandoned, not cancelled, so a slow model can still consume a worker thread in the
+background. Per-decision audit records are written only after the ingest transaction commits (`"transaction": "committed"`), or with
+`"rolled_back"` if the request failed. A hook error never fails ingest. Set `DCS_DECISION_SALT` so case references are stable
+across restarts. Run the API behind a reverse proxy that limits request bodies (for example `client_max_body_size 8m` in nginx).
 
 ## Experiment M7: does the layer add anything over ranking by engine score?
 

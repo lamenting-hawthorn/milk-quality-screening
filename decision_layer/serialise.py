@@ -18,7 +18,8 @@ from typing import Any, Mapping
 from decision_layer.core import DecisionRequest
 from decision_layer.questions import CASE_QUESTIONS, TEXT_QUESTIONS
 
-SALT_ENV = "DECISION_LAYER_SALT"
+SALT_ENV = "DCS_DECISION_SALT"  # documented name (also used by the API); DECISION_LAYER_SALT is accepted as an alias
+SALT_ENV_ALIAS = "DECISION_LAYER_SALT"
 
 _ACTION_ALIASES = {
     "re-test": "re_test",
@@ -41,13 +42,14 @@ def normalise_action(value: Any) -> str | None:
 class Pseudonymiser:
     """Keyed hash (HMAC-SHA256) of identifiers -> short opaque references.
 
-    Set ``DECISION_LAYER_SALT`` (or pass ``salt``) to a secret that stays on the union's servers so references are
+    Set ``DCS_DECISION_SALT`` (alias ``DECISION_LAYER_SALT``) or pass ``salt`` to a secret that stays on the union's servers so references are
     stable across runs and cannot be reversed by hashing a list of farmer codes. Without one, a random per-process
     salt is used: references are then only comparable within the process (fine for tests and synthetic evaluation).
     """
 
     def __init__(self, salt: str | bytes | None = None):
-        salt = salt if salt is not None else os.environ.get(SALT_ENV)
+        if salt is None:
+            salt = os.environ.get(SALT_ENV) or os.environ.get(SALT_ENV_ALIAS) or None
         self.stable = salt is not None
         self._key = salt.encode() if isinstance(salt, str) else (salt or secrets.token_bytes(32))
 
