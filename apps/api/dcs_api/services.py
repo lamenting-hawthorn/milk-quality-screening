@@ -1,6 +1,7 @@
 """Ingest + alert generation."""
 from __future__ import annotations
 
+from datetime import timedelta
 from zoneinfo import ZoneInfo
 
 from pydantic import ValidationError
@@ -17,7 +18,10 @@ HISTORY_LIMIT = 30
 
 
 def view(r: CollectionRecord) -> RecordView:
-    return RecordView(r.id, r.farmer_code, r.shift, r.collected_at, r.quantity_l, r.fat_pct, r.snf_pct, r.clr)
+    return RecordView(
+        r.id, r.farmer_code, r.shift, r.collected_at, r.quantity_l, r.fat_pct, r.snf_pct, r.clr,
+        society_id=r.society_id, day=r.day,
+    )
 
 
 def ingest_batch(db: Session, p: Principal, raw_records: list[dict], scorer: Scorer) -> dict:
@@ -106,8 +110,22 @@ def ingest_batch(db: Session, p: Principal, raw_records: list[dict], scorer: Sco
             "alerts_created": sum(alerts.values())}
 
 
+def _society_history(db: Session, p: Principal, rec: CollectionRecord, lookback_days: int) -> list[RecordView]:
+    rows = db.scalars(scoped(
+        select(CollectionRecord).where(
+            CollectionRecord.society_id == rec.society_id,
+            CollectionRecord.day <= rec.day,
+            CollectionRecord.day >= rec.day - timedelta(days=lookback_days),
+        ).order_by(CollectionRecord.day, CollectionRecord.collected_at),
+        CollectionRecord, p)).all()
+    return [view(r) for r in rows]
+
+
 def generate_alerts(db: Session, p: Principal, records: list[CollectionRecord], scorer: Scorer) -> dict[str, int]:
     out: dict[str, int] = {}
+    needs_society = bool(getattr(scorer, "needs_society_history", False))
+    lookback = int(getattr(scorer, "society_lookback_days", 60))
+    society_cache: dict[tuple, list[RecordView]] = {}  # one query per society-day, shared by that day's records
     for rec in records:
         hist_rows = db.scalars(scoped(
             select(CollectionRecord).where(
@@ -118,7 +136,13 @@ def generate_alerts(db: Session, p: Principal, records: list[CollectionRecord], 
             ).order_by(CollectionRecord.collected_at.desc()).limit(HISTORY_LIMIT),
             CollectionRecord, p)).all()
         history = [view(h) for h in reversed(hist_rows)]
-        for sig in scorer.score(view(rec), history):
+        kwargs = {}
+        if needs_society:
+            key = (rec.society_id, rec.day)
+            if key not in society_cache:
+                society_cache[key] = _society_history(db, p, rec, lookback)
+            kwargs["society_history"] = society_cache[key]  # includes this record and same-day peers
+        for sig in scorer.score(view(rec), history, **kwargs):
             db.add(Alert(
                 union_id=rec.union_id, society_id=rec.society_id, farmer_id=rec.farmer_id,
                 record_id=rec.id, day=rec.day, shift=rec.shift, kind=sig.kind, severity=sig.severity,

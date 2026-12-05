@@ -62,7 +62,7 @@ flowchart LR
         API["FastAPI<br/>auth + tenant scoping"] --> ING["Ingest service<br/>idempotent, hash chain"]
         ING --> DB[("SQL DB<br/>SQLite dev / Postgres")]
         ING --> SC{{"Scorer (pluggable)"}}
-        SC -->|"stub: per-farmer deviation<br/>later: farmer_screening"| AL["Alerts"]
+        SC -->|"default stub: per-farmer deviation<br/>opt-in: farmer_screening adapter"| AL["Alerts"]
         AL --> DB
         API --> MEDIA[("Photo store (disk)")]
         API --> AUD["Audit log"]
@@ -106,7 +106,7 @@ machine-generated and flagged `machine_generated_needs_native_review`; they need
 | Real, tested | Stub / not done |
 |---|---|
 | Ingest, idempotency, late sync, hash chain, tenant isolation, alert workflow, audit, rapid tests + photos, lab results, receipts | Notifier sends nothing (`notify.StubNotifier`, outbox row only) |
-| PWA offline queue, backoff sync, CSV import, i18n, precached shell (build verified) | Scorer is a simple robust-z stub; no calibration, no farmer_screening yet |
+| PWA offline queue, backoff sync, CSV import, i18n, precached shell (build verified) | Default scorer is a simple robust-z stub; `farmer_screening` is wired as an opt-in adapter (`DCS_SCORER=dcs_api.farmer_screening_adapter:build`, needs ~3 weeks of society history) but has no field calibration |
 | | PWA UI not yet exercised in a real browser/device in this scaffold (unit tests + build only) |
 | | Postgres path untested; schema "migrations" are a baseline `create_all` |
 

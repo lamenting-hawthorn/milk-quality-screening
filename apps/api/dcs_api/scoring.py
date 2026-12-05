@@ -26,6 +26,9 @@ class RecordView:
     fat_pct: float
     snf_pct: float
     clr: float
+    # Optional context for scorers that need the whole society (defaults keep older scorers working).
+    society_id: str = ""
+    day: object = None  # society-local collection date (datetime.date)
 
 
 @dataclass(frozen=True)
@@ -44,7 +47,12 @@ class Scorer(Protocol):
 
     def score(self, record: RecordView, history: Sequence[RecordView]) -> list[Signal]:
         """history: same farmer & shift, strictly earlier than `record`, oldest first,
-        at most ~30 entries, already tenant-scoped by the caller."""
+        at most ~30 entries, already tenant-scoped by the caller.
+
+        A scorer may set `needs_society_history = True` and accept a keyword `society_history`:
+        every other record of the same society (all farmers, both shifts) from the last
+        `society_lookback_days` days up to and including the record's own day, oldest first,
+        tenant-scoped. Peers from the same day are included because they are the society common mode."""
         ...
 
 

@@ -76,6 +76,8 @@ experiments = ["examples/*.csv"]
 [tool.pytest.ini_options]
 addopts = "-ra --strict-markers"
 testpaths = ["tests"]
+# apps/ has its own dependencies and test commands (see apps/Makefile); never collect it from the repo root.
+norecursedirs = ["apps", ".venv", "node_modules", "build", "dist", "*.egg-info", ".git"]
 
 [tool.coverage.run]
 branch = true
