@@ -12,7 +12,7 @@ if TYPE_CHECKING:
 APPENDIX_TITLE = "Appendix: facts used (traceability)"
 PROVENANCE_LINE = {
     "template": "Prose written by: deterministic template (no language model).",
-    "model": "Prose written by: {provider} / {model}; every number was substituted from the facts below after validation.",
+    "model": "Prose written by: {provider} / {model}; every digit was substituted from the facts below (or a caller-supplied value) after validation.",
     "template_fallback": "Prose written by: deterministic template (model output from {provider} / {model} was rejected: "
                          "{reason}).",
 }

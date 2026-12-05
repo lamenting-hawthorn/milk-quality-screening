@@ -15,8 +15,8 @@ quickly (one forward pass, no text generation):
 
 > [!IMPORTANT]
 > The project framing is unchanged. Screening signals trigger re-tests or lab samples; **nothing here penalises a
-> farmer or rejects milk, and humans decide.** The layer can only *lower* the engine's own suggestion or *route a case to
-> a human*; see [Safety policy](#safety-policy).
+> farmer or rejects milk, and humans decide.** The layer may *lower* the engine's own suggestion (within limits) or *route a case to
+> a human*, and an explicit check in code keeps its final values at or below the engine's; see [Safety policy](#safety-policy).
 
 ## Architecture
 

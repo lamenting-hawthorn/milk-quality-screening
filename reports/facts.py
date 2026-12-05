@@ -1,6 +1,6 @@
 """Fact extraction (code, not LLM).
 
-Every number, date, count, ID, rate and proper noun that may appear in a report is a :class:`Fact` with a stable ID,
+Every number, date, count, ID and rate (and society/facility/vehicle label) that may appear in a report is a :class:`Fact` with a stable ID,
 a value, a unit, a display string and a source reference (record / case / sample ID). The model only ever sees fact
 IDs and writes ``{{fact:ID}}`` placeholders; the renderer substitutes ``Fact.display``. Fact IDs are derived from
 content (case IDs, dates, farmer IDs), never from list position, so they are stable between runs.

@@ -10,8 +10,8 @@ What it does and does not do
   It reads no other tenant's data and creates, hides or closes nothing.
 * The answer is stored under ``alert.details["decision_layer"]`` and returned as ``decision`` on the alert. The alert's
   own severity, score and message are never changed, so the engine's signal and the layer's annotation stay separate.
-* The layer can only lower the engine's suggested priority / action or flag the alert ``escalate_to_human``; it never
-  raises anything and no output rejects milk or touches a payment (see ``decision_layer.policy``).
+* The layer lowers the engine's suggested priority / action within limits or flags the alert ``escalate_to_human``; an
+  explicit check keeps the final values at or below the engine's and no output rejects milk or touches a payment (see ``decision_layer.policy``).
 * If the backend fails, the deterministic rule mapping answers instead (``degraded: true``), so ingest never fails because
   of the layer.
 * **Latency budget.** A configured model (anything but ``rule``) runs inside the ingest request only within a wall-clock

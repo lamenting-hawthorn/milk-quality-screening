@@ -39,7 +39,7 @@ flowchart LR
     V -->|"proposed fields, human confirms"| R["Collection records (PWA / API)"]
     R --> E["Statistical engines: pipeline.py, farmer_screening"]
     E --> A["Alerts and review cases"]
-    A --> D["decision_layer/ (priority, next action, triage; can only lower or route to a human)"]
+    A --> D["decision_layer/ (priority, next action, triage; built so its final priority/action never exceed the engine's; it lowers within limits or routes to a human)"]
     D --> AU["Hash-chained audit log"]
     A --> W["reports/ (grounded report writer)"]
     D --> W
@@ -52,9 +52,9 @@ flowchart LR
    anything becomes a record, and strip readings are stored next to (never over) the human result (`rapid_tests.strip_reading`, API
    migration 2). It sits upstream of the engines and only supplies candidate inputs.
 3. **Decision layer above the engines.** `decision_layer/` receives an identifier-free state for an alert the engine already raised and may
-   lower its priority/action (capped, confidence-gated) or route it to a human; it cannot raise severity, penalise or reject. API hook:
+   lower its priority/action (capped, confidence-gated) or route it to a human; by construction (explicit check in code, tested) its final priority/action never exceed the engine's, and it has no penalise or reject action. API hook:
    `DCS_DECISION_BACKEND`, result in `details.decision_layer` and `decision` on alerts. Every decision is audited.
-4. **Reports last.** `reports/` writes prose over a code-built fact table (every number is a `{{fact:ID}}` substitution) and validates it.
+4. **Reports last.** `reports/` writes prose over a code-built fact table (every digit is a `{{fact:ID}}` or caller-slot substitution; free text is never rendered) and validates it. Proper nouns without digits are not checked.
    With the default `template` provider no model is involved. It reads the bundle and, optionally, the decision output.
 5. **API integration.** `apps/api` exposes `/v1/reports/*`, `/v1/extractions`, the alert `decision` field and the rapid-test `read_strip`
    option. Each loads its package lazily and degrades (503, hook disabled with a warning, or `DCS_VISION=0`) when the package is absent,

@@ -26,7 +26,7 @@ Markdown (+ PDF) with an appendix listing every fact used and its source
 
 ### Facts
 
-Every number, date, count, ID, rate and proper noun that may appear is a `Fact` with a stable ID derived from content
+Every number, date, count, ID and rate that may appear (and the names of societies, facilities and vehicles) is a `Fact` with a stable ID derived from content
 (case ID, date, farmer ID), a `value`, `unit`, display string and `source` (for example `case:<case_id>`,
 `lab:<sample_id>;lab_ref=...`, `bundle:processing_metrics`, `drift:<unit>/<metric>`). Examples: `cases_resample_count`,
 `case_<id10>_date`, `route_...` shared-pattern facts on the case prefix (`_vehicle`, `_societies_affected`,

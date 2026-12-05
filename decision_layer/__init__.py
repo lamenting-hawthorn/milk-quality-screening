@@ -1,7 +1,7 @@
 """System One decision layer above the statistical screening engines.
 
-Answers typed questions (priority, next action, text triage) about cases an engine has already flagged. It can lower
-or route; it never raises severity, penalises, or rejects. See docs/decision-layer.md.
+Answers typed questions (priority, next action, text triage) about cases an engine has already flagged. Its final priority and action are
+checked in code never to exceed the engine's; it can lower within limits or route to a human, and has no penalise or reject action. See docs/decision-layer.md.
 """
 
 from decision_layer.audit import AuditLog, JsonlAuditSink, MemoryAuditSink, verify_chain

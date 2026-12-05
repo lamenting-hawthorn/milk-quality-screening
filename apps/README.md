@@ -64,7 +64,7 @@ The Postgres path is configured but **not exercised by the tests** (they use SQL
 ## Decision layer hook
 
 `DCS_DECISION_BACKEND` (`rule` default, `laya`, `pplx`, `jev`, `off`) annotates new alerts with a suggested priority and next action
-(`decision` on `GET /v1/alerts`), stored under `details.decision_layer`. It can only lower the scorer's suggestion or flag the alert for a human; the
+(`decision` on `GET /v1/alerts`), stored under `details.decision_layer`. Its final priority/action never exceed the scorer's suggestion (it may lower them within limits, or flag the alert for a human); the
 alert itself is unchanged. Set `DCS_DECISION_SALT` (stable pseudonymous references) and optionally `DCS_DECISION_AUDIT` (JSONL). Like the farmer
 adapter it imports the repository's package (`decision_layer`); the Docker image only contains `apps/`, so there the hook is disabled with a
 warning. See `../docs/decision-layer.md`.
