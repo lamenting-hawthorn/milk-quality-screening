@@ -7,6 +7,7 @@ import { parseAmcuCsv } from "./csv";
 import * as db from "./db";
 import { localeKeys } from "./i18n";
 import { MAX_CHARS, renderReceipt } from "./receipt";
+import { proposalToForm, type ExtractionResp } from "./scan";
 import { _resetSyncForTests, getStatus, requeueRecord, requeueRetryable, syncNow } from "./sync";
 import type { CollectionRec } from "./types";
 import { backoffMs, uuid } from "./util";
@@ -193,5 +194,30 @@ describe("device_seq recovery", () => {
     serverMax(10);
     await syncNow();
     expect(await db.nextSeq()).toBe(11);
+  });
+});
+
+describe("scan slip: proposal to form", () => {
+  const f = (value: string | number | null, status: "ok" | "review" | "missing" = "ok") => ({ value, confidence: 0.9, status, issues: [] as string[] });
+  const resp = (fields: ExtractionResp["fields"]): ExtractionResp =>
+    ({ status: "proposed", requires_confirmation: true, doc_type: "receipt", proposed: {}, fields, warnings: [] });
+
+  it("pre-fills values and flags everything that is not clean", () => {
+    const form = proposalToForm(resp({
+      farmer_id: f("001"), date: f("2026-11-12"), shift: f("PM"), quantity_l: f(12.5), fat_pct: f(14.2, "review"),
+      snf_pct: f(8.6), clr: f(null, "missing"), amount_inr: f(481.25),
+    }));
+    expect(form).toMatchObject({ code: "001", qty: "12.5", fat: "14.2", snf: "8.6", clr: "", amt: "481.25", shift: "PM", slipDate: "2026-11-12" });
+    expect([...form.unchecked].sort()).toEqual(["clr", "fat"]);
+  });
+  it("never marks a proposal as confirmed and leaves unread fields blank", () => {
+    const form = proposalToForm(resp({ farmer_id: f(null, "missing") }));
+    expect(form.code).toBe("");
+    expect(form.shift).toBeNull();
+    expect(form.unchecked.has("code")).toBe(true);
+    expect(form.unchecked.has("qty")).toBe(true); // absent field => still needs a person
+  });
+  it("ignores an unknown shift value instead of guessing", () => {
+    expect(proposalToForm(resp({ shift: f("X") })).shift).toBeNull();
   });
 });

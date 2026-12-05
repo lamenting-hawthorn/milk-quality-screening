@@ -10,9 +10,10 @@ from .migrations import migrate
 from .notify import StubNotifier
 from .routes import router
 from .scoring import load_scorer
+from .vision_service import VisionService
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, vision: VisionService | None = None) -> FastAPI:
     settings = settings or Settings()
     engine = make_engine(settings.database_url)
     migrate(engine)
@@ -24,6 +25,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.session_factory = make_session_factory(engine)
     app.state.scorer = load_scorer(settings.scorer_spec)
     app.state.notifier = StubNotifier()
+    app.state.vision = vision or VisionService(settings)
     app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_methods=["*"],
                        allow_headers=["*"])
     app.include_router(router)

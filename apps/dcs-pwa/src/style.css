@@ -25,3 +25,5 @@ input:focus { outline: 3px solid #7bc99a; border-color: var(--g); } input[type=f
 .sev.review { color: var(--bad); font-weight: 700; } .sev.watch { color: var(--warn); font-weight: 700; } .item.alert.review { border-left: 6px solid var(--bad); } .item.alert.watch { border-left: 6px solid #e0a800; }
 .receipt { white-space: pre-wrap; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 14px; font: inherit; font-size: 1.15rem; }
 .toast { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); background: var(--g); color: #fff; padding: 12px 18px; border-radius: 12px; z-index: 10; } .toast.err { background: var(--bad); }
+.review-field input { outline: 3px solid #e0a800; background: #fff7e0; }
+.scan-row { display: flex; gap: 10px; align-items: center; margin: 8px 0; }

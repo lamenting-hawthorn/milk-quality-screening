@@ -27,7 +27,7 @@ jobs:
           cache: pip
 
       - name: Install project
-        run: python -m pip install --upgrade pip && python -m pip install -e ".[reporting,dev]"
+        run: python -m pip install --upgrade pip && python -m pip install -e ".[reporting,vision,dev]"
 
       - name: Lint
         run: ruff check .
@@ -57,7 +57,7 @@ jobs:
           cache-dependency-path: apps/api/requirements*.txt
 
       - name: Install API dependencies
-        run: python -m pip install --upgrade pip && python -m pip install -r apps/api/requirements.txt -r apps/api/requirements-farmer.txt
+        run: python -m pip install --upgrade pip && python -m pip install -r apps/api/requirements.txt -r apps/api/requirements-farmer.txt -r apps/api/requirements-vision.txt
 
       - name: Run API tests
         working-directory: apps/api
