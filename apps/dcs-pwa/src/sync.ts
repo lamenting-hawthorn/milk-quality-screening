@@ -1,6 +1,7 @@
 // Background sync: local IndexedDB is the source of truth until the server accepts a record.
 // - every unsynced item has sync="pending"; the server dedupes by client UUID, so retries are safe
-// - network/5xx failures back off exponentially with jitter; permanent rejections are surfaced, not retried
+// - network/5xx failures back off exponentially with jitter; permanent rejections are surfaced, not retried;
+//   a rejection the server marks retryable (unknown_farmer) is re-queued after the next farmer-list pull
 import { HttpError, NetworkError, api, getConfig, postJson } from "./api";
 import * as db from "./db";
 import type { AlertRec, CollectionRec, Farmer } from "./types";
@@ -78,10 +79,12 @@ async function run(): Promise<void> {
   if (timer) { clearTimeout(timer); timer = null; }
   emit({ syncing: true, nextRetryAt: null, lastError: null });
   try {
+    await reconcileSeq();
     await pushRecords();
     await pushRapidTests();
     await pushAlertActions();
     await pull();
+    if ((await requeueRetryable()) > 0) await pushRecords(); // farmer list just refreshed: retry once now
     failures = 0;
     emit({ lastOkAt: Date.now(), lastError: null });
   } catch (e) {
@@ -95,7 +98,47 @@ async function run(): Promise<void> {
   }
 }
 
-interface BatchResult { results: { id: string; status: string; error?: string }[] }
+interface BatchResult { results: { id: string; status: string; error?: string; retryable?: boolean }[] }
+
+/** Highest device_seq the server accepted for this device, or null if none/unknown. */
+export async function fetchServerMaxSeq(): Promise<number | null> {
+  const r = await api<{ max_device_seq?: number | null }>("/v1/device/seq");
+  return typeof r?.max_device_seq === "number" ? r.max_device_seq : null;
+}
+db.setSeqSeeder(async () => ((await getConfig()).apiKey && navigator.onLine ? fetchServerMaxSeq() : null));
+
+/** Keep the local counter above anything the server already accepted (lost/cleared local state). */
+async function reconcileSeq() {
+  try {
+    const max = await fetchServerMaxSeq();
+    if (max !== null) await db.raiseSeq(max);
+  } catch (e) {
+    if (!(e instanceof HttpError && [404, 405].includes(e.status))) throw e; // older server: skip
+  }
+}
+
+const MAX_AUTO_RETRIES = 5; // automatic re-queues of a retryable rejection; manual re-queue is unlimited
+
+/** After a farmer-list pull: records rejected as unknown_farmer whose farmer is now known go back to pending. */
+export async function requeueRetryable(): Promise<number> {
+  const known = new Set((await db.farmers.all()).map((f) => f.code));
+  let n = 0;
+  for (const r of await db.records.all()) {
+    if (r.sync === "rejected" && r.retryable && known.has(r.farmer_code) && r.attempts < MAX_AUTO_RETRIES) {
+      await db.records.put({ ...r, sync: "pending", error: undefined, retryable: false });
+      n++;
+    }
+  }
+  return n;
+}
+
+/** UI action: put a rejected record back in the queue (the server dedupes by id, so this is safe). */
+export async function requeueRecord(id: string): Promise<void> {
+  const r = (await db.records.all()).find((x) => x.id === id);
+  if (!r || r.sync !== "rejected") return;
+  await db.records.put({ ...r, sync: "pending", error: undefined, retryable: false });
+  kick();
+}
 
 async function pushRecords() {
   const pending = (await db.records.all()).filter((r) => r.sync === "pending").sort((a, b) => a.device_seq - b.device_seq);
@@ -110,7 +153,7 @@ async function pushRecords() {
       if (!res) { await db.records.put(next); continue; }
       if (res.status === "created" || res.status === "duplicate") next.sync = "synced";
       else if (res.status === "conflict") { next.sync = "conflict"; next.error = res.error; }
-      else { next.sync = "rejected"; next.error = res.error; }
+      else { next.sync = "rejected"; next.error = res.error; next.retryable = res.retryable === true; }
       await db.records.put(next);
     }
   }

@@ -1,11 +1,30 @@
+import { loadEnv, type Plugin } from "vite";
 import { defineConfig } from "vitest/config";
 import { VitePWA } from "vite-plugin-pwa";
+
+// A demo API key baked into a production bundle would ship to every browser that loads it.
+function forbidDemoKeyInProduction(): Plugin {
+  return {
+    name: "forbid-demo-api-key-in-production",
+    apply: "build",
+    config(_cfg, { mode }) {
+      if (mode === "development" || mode === "test") return;
+      const env = loadEnv(mode, ".", "VITE_"); // includes real environment variables and .env* files
+      if (env.VITE_DEMO_API_KEY) {
+        throw new Error(
+          "VITE_DEMO_API_KEY is set (env or .env* file) in a production build; it would be embedded in the bundle. Unset it.",
+        );
+      }
+    },
+  };
+}
 
 export default defineConfig({
   server: { port: 5173, fs: { allow: [".."] } }, // ../shared/receipt_templates.json is shared with the API
   build: { target: "es2022" },
   test: { environment: "node", include: ["src/**/*.test.ts"] },
   plugins: [
+    forbidDemoKeyInProduction(),
     VitePWA({
       registerType: "autoUpdate",
       includeAssets: ["icon.svg"],

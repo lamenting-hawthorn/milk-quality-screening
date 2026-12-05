@@ -6,7 +6,8 @@ export interface ApiConfig { apiUrl: string; apiKey: string }
 export async function getConfig(): Promise<ApiConfig> {
   return {
     apiUrl: ((await kvGet<string>("apiUrl")) ?? import.meta.env.VITE_API_URL ?? "http://localhost:8000").replace(/\/$/, ""),
-    apiKey: (await kvGet<string>("apiKey")) ?? import.meta.env.VITE_DEMO_API_KEY ?? "",
+    // The demo key is only ever read in dev builds; vite.config.ts refuses a production build that sets it.
+    apiKey: (await kvGet<string>("apiKey")) ?? (import.meta.env.DEV ? import.meta.env.VITE_DEMO_API_KEY : undefined) ?? "",
   };
 }
 export async function setConfig(c: Partial<ApiConfig>) {

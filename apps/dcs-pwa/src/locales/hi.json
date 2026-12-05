@@ -93,6 +93,7 @@
   "settings.farmers": "इस फोन में {n} किसान सेव हैं",
   "settings.reviewNote": "हिंदी और गुजराती पाठ मशीन से बना है और मूल भाषियों ने इसकी समीक्षा नहीं की है।",
   "common.back": "वापस",
+  "common.requeue": "फिर से भेजें",
   "common.cancel": "रद्द करें",
   "common.view": "देखें",
   "common.receipt": "रसीद",

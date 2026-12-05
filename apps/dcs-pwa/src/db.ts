@@ -70,8 +70,30 @@ export async function replaceAll<T>(store: Store, values: T[]): Promise<void> {
 export const kvGet = <T>(k: string) => get<T>("kv", k);
 export const kvSet = <T>(k: string, v: T) => put("kv", v, k);
 
-/** Allocate the next per-device record sequence number atomically (one readwrite txn). */
+export const kvDelete = (k: string) => tx("kv", "readwrite").then((t) => wrap(t.objectStore("kv").delete(k)));
+
+/** Asks the server for the highest device_seq it accepted for this device (null = none/unknown/offline). */
+type SeqSeeder = () => Promise<number | null>;
+let seeder: SeqSeeder | null = null;
+export function setSeqSeeder(fn: SeqSeeder | null) { seeder = fn; }
+
+/** Make sure the local counter is at least `floor` (the last allocated seq). Never lowers it. */
+export async function raiseSeq(floor: number): Promise<void> {
+  const t = await tx("kv", "readwrite");
+  const s = t.objectStore("kv");
+  const cur = (await wrap<number | undefined>(s.get("device_seq"))) ?? -1;
+  if (floor > cur) await wrap(s.put(floor, "device_seq"));
+}
+
+/** Allocate the next per-device record sequence number atomically (one readwrite txn).
+ *  On first run / after local state was lost the counter is seeded from the server first (if reachable). */
 export async function nextSeq(): Promise<number> {
+  if (seeder && (await kvGet<number>("device_seq")) === undefined) {
+    try {
+      const max = await seeder();
+      if (max !== null) await raiseSeq(max);
+    } catch { /* offline: fall through; the next sync reconciles the counter */ }
+  }
   const t = await tx("kv", "readwrite");
   const s = t.objectStore("kv");
   const cur = ((await wrap<number | undefined>(s.get("device_seq"))) ?? -1) + 1;

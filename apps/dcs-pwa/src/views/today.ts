@@ -1,7 +1,7 @@
 import * as db from "../db";
 import { parseAmcuCsv } from "../csv";
 import { t } from "../i18n";
-import { kick } from "../sync";
+import { kick, requeueRecord } from "../sync";
 import { defaultShift, isoLocal, today, uuid } from "../util";
 import { h, toast } from "../ui";
 import type { CollectionRec } from "../types";
@@ -58,6 +58,10 @@ export async function todayView(): Promise<HTMLElement> {
           h("div", { class: "meta" }, `${t("shift." + r.shift)} | ${r.quantity_l} L | F ${r.fat_pct} | SNF ${r.snf_pct} | CLR ${r.clr}`),
           r.error ? h("div", { class: "err" }, r.error) : null),
         syncBadge(r),
+        r.sync === "rejected" ? h("button", { class: "btn small", onclick: async () => {
+          await requeueRecord(r.id);
+          window.dispatchEvent(new HashChangeEvent("hashchange"));
+        } }, t("common.requeue")) : null,
         h("a", { class: "btn small", href: `#/receipt/${r.id}` }, t("common.receipt")));
     })));
 }

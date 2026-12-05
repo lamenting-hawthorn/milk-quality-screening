@@ -4,7 +4,8 @@ from datetime import date
 
 from conftest import rec
 from dcs_api import receipts
-from dcs_api.models import CollectionRecord
+from dcs_api.models import ApiKey, CollectionRecord
+from dcs_api.security import hash_key
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -239,7 +240,8 @@ def test_rapid_test_with_photo(world):
             "farmer_code": "001"}
     r = c.post("/v1/rapid-tests", headers=world.h("sec1"), data=form, files={"photo": ("p.png", io.BytesIO(PNG), "image/png")})
     assert r.status_code == 201 and r.json()["has_photo"]
-    assert c.get(f"/v1/rapid-tests/{tid}/photo", headers=world.h("sec1")).content == PNG
+    photo = c.get(f"/v1/rapid-tests/{tid}/photo", headers=world.h("sec1"))
+    assert photo.content == PNG and photo.headers["x-content-type-options"] == "nosniff"
     assert c.get(f"/v1/rapid-tests/{tid}/photo", headers=world.h("sec2")).status_code == 404
     again = c.post("/v1/rapid-tests", headers=world.h("sec1"), data=form)
     assert again.status_code == 201 and again.json()["duplicate"]
@@ -269,3 +271,36 @@ def test_receipt_endpoint_and_stub_notifier(world):
     s = c.post(f"/v1/receipts/{rid}/send", headers=world.h("sec1")).json()
     assert s["status"] == "stubbed_not_sent"
     assert c.get("/healthz").json()["ok"]
+
+
+# ---------------------------------------------------------------- device sequence recovery
+def test_device_seq_endpoint_is_scoped_to_the_calling_device(world):
+    c = world.client
+    assert c.get("/v1/device/seq", headers=world.h("sec1")).json()["max_device_seq"] is None
+    post_batch(world, "sec1", [rec(i) for i in range(5)])
+    post_batch(world, "sec1b", [rec(0)])
+    mine = c.get("/v1/device/seq", headers=world.h("sec1")).json()
+    assert mine == {"device_id": world.ids["d1"], "max_device_seq": 4}
+    assert c.get("/v1/device/seq", headers=world.h("sec1b")).json()["max_device_seq"] == 0
+    assert c.get("/v1/device/seq", headers=world.h("qa1")).status_code == 403
+    assert c.get("/v1/device/seq").status_code == 401
+
+
+def test_unknown_farmer_is_marked_retryable_and_succeeds_after_farmer_exists(world):
+    c = world.client
+    r = rec(0, farmer="777")
+    out = post_batch(world, "sec1", [r])
+    assert out["results"][0]["status"] == "rejected" and out["results"][0]["retryable"] is True
+    body = {"code": "777", "name": "New Farmer", "language": "en"}
+    assert c.post("/v1/farmers", headers=world.h("sec1"), json=body).status_code == 201
+    assert statuses(post_batch(world, "sec1", [r])) == ["created"]  # same id and device_seq, retried
+
+
+def test_bare_device_key_cannot_create_farmers(world):
+    with Session(world.app.state.engine) as db:
+        db.add(ApiKey(key_hash=hash_key("dev-key"), role="device", union_id=world.ids["u1"], society_id=world.ids["s1"],
+                      device_id=world.ids["d1"], label="dev"))
+        db.commit()
+    h = {"X-API-Key": "dev-key"}
+    assert world.client.get("/v1/farmers", headers=h).status_code == 200
+    assert world.client.post("/v1/farmers", headers=h, json={"code": "900", "name": "X", "language": "en"}).status_code == 403

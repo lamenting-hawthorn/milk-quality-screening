@@ -7,7 +7,7 @@ import { parseAmcuCsv } from "./csv";
 import * as db from "./db";
 import { localeKeys } from "./i18n";
 import { MAX_CHARS, renderReceipt } from "./receipt";
-import { _resetSyncForTests, getStatus, syncNow } from "./sync";
+import { _resetSyncForTests, getStatus, requeueRecord, requeueRetryable, syncNow } from "./sync";
 import type { CollectionRec } from "./types";
 import { backoffMs, uuid } from "./util";
 
@@ -113,5 +113,85 @@ describe("sync queue", () => {
     expect(stored.sync).toBe("rejected");
     expect(stored.error).toBe("unknown_farmer");
     expect(getStatus().failed).toBeGreaterThan(0);
+  });
+
+  it("re-queues unknown_farmer rejections after the farmer list pull and sends them again", async () => {
+    await db.farmers.replace([]);
+    const r = rec(20); r.farmer_code = "042";
+    await db.records.put(r);
+    let farmerKnown = false;
+    const batches: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith("/v1/collections/batch")) {
+        const recs = JSON.parse(init.body as string).records as { id: string }[];
+        batches.push(...recs.map((x) => x.id));
+        const results = recs.map((x) => farmerKnown
+          ? { id: x.id, status: "created" }
+          : { id: x.id, status: "rejected", error: "unknown_farmer", retryable: true });
+        return new Response(JSON.stringify({ results }), { status: 200 });
+      }
+      if (url.endsWith("/v1/farmers")) {
+        return new Response(JSON.stringify(farmerKnown ? [{ id: "f", code: "042", name: "A", phone: null, language: "en", notify_consent: false }] : []), { status: 200 });
+      }
+      return new Response("[]", { status: 200 });
+    }));
+    await syncNow();
+    let stored = (await db.records.all()).find((x) => x.id === r.id)!;
+    expect(stored.sync).toBe("rejected");
+    expect(stored.retryable).toBe(true);
+    expect(await requeueRetryable()).toBe(0); // farmer still unknown: no retry loop
+
+    farmerKnown = true; // the farmer arrives with the next pull; same sync run retries once
+    await syncNow();
+    stored = (await db.records.all()).find((x) => x.id === r.id)!;
+    expect(stored.sync).toBe("synced");
+    expect(batches.filter((id) => id === r.id)).toHaveLength(2);
+  });
+
+  it("manual re-queue puts a rejected record back to pending", async () => {
+    const r = { ...rec(21), sync: "rejected" as const, error: "device_seq already used", attempts: 1 };
+    await db.records.put(r);
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("offline")));
+    await requeueRecord(r.id);
+    const stored = (await db.records.all()).find((x) => x.id === r.id)!;
+    expect(stored.sync).toBe("pending");
+    expect(stored.error).toBeUndefined();
+  });
+});
+
+describe("device_seq recovery", () => {
+  beforeEach(async () => {
+    _resetSyncForTests();
+    await db.kvSet("apiKey", "test-key");
+    await db.kvSet("apiUrl", "http://api.test");
+    await db.kvDelete("device_seq");
+  });
+  const serverMax = (max: number | null) =>
+    vi.stubGlobal("fetch", vi.fn(async (url: string) =>
+      new Response(url.endsWith("/v1/device/seq") ? JSON.stringify({ device_id: "d", max_device_seq: max }) : "[]", { status: 200 })));
+
+  it("seeds an empty counter from the server's max accepted seq", async () => {
+    serverMax(41);
+    expect(await db.nextSeq()).toBe(42);
+    expect(await db.nextSeq()).toBe(43);
+  });
+
+  it("starts at 0 for a brand-new device and when offline, and never lowers an existing counter", async () => {
+    serverMax(null);
+    expect(await db.nextSeq()).toBe(0);
+    await db.kvDelete("device_seq");
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("offline")));
+    expect(await db.nextSeq()).toBe(0);
+    serverMax(3); // counter exists (0): sync-time reconcile raises it, but a lower server value never lowers it
+    await db.raiseSeq(3);
+    await db.raiseSeq(1);
+    expect(await db.nextSeq()).toBe(4);
+  });
+
+  it("a sync run raises a stale counter to the server's max", async () => {
+    await db.kvSet("device_seq", 2);
+    serverMax(10);
+    await syncNow();
+    expect(await db.nextSeq()).toBe(11);
   });
 });

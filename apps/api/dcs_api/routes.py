@@ -8,7 +8,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -34,6 +34,7 @@ router = APIRouter(prefix="/v1")
 
 secretary = require("device", "dcs_secretary")
 secretary_or_qa = require("device", "dcs_secretary", "union_qa")
+farmer_admin = require("dcs_secretary", "union_qa")  # the PWA only reads farmers; bare device keys cannot create them
 qa = require("union_qa")
 lab = require("lab")
 
@@ -58,7 +59,7 @@ def list_farmers(society_id: str | None = None, p: Principal = Depends(secretary
 
 
 @router.post("/farmers", status_code=201)
-def create_farmer(body: FarmerIn, p: Principal = Depends(secretary_or_qa), db: Session = Depends(get_db)):
+def create_farmer(body: FarmerIn, p: Principal = Depends(farmer_admin), db: Session = Depends(get_db)):
     society_id = p.society_id or body.society_id
     if not society_id or db.scalar(select(Society.id).where(Society.id == society_id, Society.union_id == p.union_id)) is None:
         raise HTTPException(422, "society_id required and must belong to your union")
@@ -85,6 +86,19 @@ def ingest(body: BatchIn, request: Request, p: Principal = Depends(secretary), d
            "statuses": _count([r["status"] for r in out["results"]])})
     db.commit()
     return out
+
+
+@router.get("/device/seq")
+def device_seq(p: Principal = Depends(secretary), db: Session = Depends(get_db)):
+    """Highest device_seq the server has accepted for the CALLING device (null if none).
+
+    Lets a client whose local counter was lost (cleared storage, reinstall) resume above it.
+    Scoped to the key's own device; never reveals another device's sequence.
+    """
+    if p.device_id is None:
+        raise HTTPException(403, "This key is not bound to a device")
+    top = db.scalar(select(func.max(CollectionRecord.device_seq)).where(CollectionRecord.device_id == p.device_id))
+    return {"device_id": p.device_id, "max_device_seq": top}
 
 
 def _count(xs: list[str]) -> dict[str, int]:
@@ -305,7 +319,8 @@ def rapid_test_photo(test_id: str, request: Request, p: Principal = Depends(secr
     t = get_scoped(db, RapidTest, test_id, p)
     if not t.photo_path:
         raise HTTPException(404, "No photo")
-    return FileResponse(request.app.state.settings.media_dir / t.photo_path, media_type=t.photo_content_type)
+    return FileResponse(request.app.state.settings.media_dir / t.photo_path, media_type=t.photo_content_type,
+                        headers={"X-Content-Type-Options": "nosniff"})
 
 
 # ---------------------------------------------------------------- samples & lab results

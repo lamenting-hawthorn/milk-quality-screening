@@ -87,7 +87,9 @@ def ingest_batch(db: Session, p: Principal, raw_records: list[dict], scorer: Sco
             continue
         farmer = farmers.get(item.farmer_code)
         if farmer is None or not farmer.active:
-            results[item.id] = {"id": item.id, "status": "rejected", "error": "unknown_farmer"}
+            # Transient: the farmer may simply not have reached this device yet. Clients retry
+            # after their next farmer-list pull (`retryable`).
+            results[item.id] = {"id": item.id, "status": "rejected", "error": "unknown_farmer", "retryable": True}
             continue
 
         rec.farmer_id = farmer.id

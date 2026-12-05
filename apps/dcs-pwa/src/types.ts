@@ -9,6 +9,7 @@ export interface Syncable {
   sync: SyncState;
   attempts: number;
   error?: string;
+  retryable?: boolean; // server said the rejection may clear (e.g. unknown_farmer)
 }
 
 export interface Farmer {
