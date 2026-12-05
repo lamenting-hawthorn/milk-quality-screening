@@ -33,8 +33,8 @@ flowchart LR
 ### Analysis engine
 
 `pipeline.py` owns parsing, normalization, monthly aggregation, historical
-baseline construction, screening rules, confidence adjustments, seasonal event
-routing, summaries, and canonical bundle generation.
+baseline construction, common-mode removal, screening rules, confidence
+adjustments, shared-pattern (systemic, facility, route) cases, summaries, and canonical bundle generation.
 
 Its main programmatic entry point is `analyze_month(month_df,
 historical_month_stats)`. Inputs and intermediate values are pandas data frames;
@@ -79,8 +79,8 @@ The demo does not bypass or mock analytical behavior.
    accepts only a fully valid workbook.
 3. `compute_society_month_stats` creates compact historical summaries.
 4. `build_baselines_from_month_stats` uses only periods before the target month.
-5. `apply_rules` produces neutral screening signals.
-6. Confidence and shared-event logic adjust review priority.
+5. `prepare_records` removes the per-facility-shift common-mode shift; `apply_rules` produces neutral screening signals.
+6. Confidence adjusts review priority; `build_shared_event_cases` reports common-mode, facility-cluster and route-cluster patterns without suppressing records.
 7. `build_analysis_bundle` records methodology, provenance, results, and actions.
 8. Local persistence creates durable review cases for reportable signals.
 9. Output adapters consume the bundle without changing the result.

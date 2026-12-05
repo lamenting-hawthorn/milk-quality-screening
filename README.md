@@ -69,9 +69,10 @@ milk-quality-validate "data/input/Facility milk collection for the month of Apri
   --output validation-report.json
 ```
 
-Each reportable signal opens a durable local review case. Shared events that
-are kept out of the individual report open facility- and route-level cases
-(`case_scope` `FACILITY` or `ROUTE` in `review_cases`). Track the human
+Each reportable signal opens a durable local review case. Shared patterns
+(a common-mode shift, a facility cluster, or societies moving together on one
+vehicle) open facility- and route-level cases (`case_scope` `FACILITY` or
+`ROUTE` in `review_cases`) alongside the individual records; none is suppressed. Track the human
 workflow and link the controlled resample or laboratory disposition:
 
 ```bash
@@ -126,8 +127,10 @@ farmer-screening-run collection.csv          # validate a CSV/Excel export and w
 - Controls false alarms with per-society CUSUM and large-deviation evidence, and
   uses milk-class-aware guardrails relative to each society's own baseline
   (optional `Milk Class` column: cow, mixed or buffalo; inferred when absent).
-- Routes shared (multi-society) events to facility- and vehicle-level review
-  cases instead of dropping them.
+- Treats SNF and CLR as one piece of evidence (composite low/high solids-density
+  rules, with optional measurement provenance), removes the facility-shift
+  common-mode movement before testing, and reports systemic, facility and
+  vehicle-cluster patterns as review cases instead of suppressing records.
 
 ## Known limitations
 
@@ -135,23 +138,33 @@ farmer-screening-run collection.csv          # validate a CSV/Excel export and w
   society-level records: one farmer's dilution inside a pooled society record is
   averaged away.
 - On synthetic realistic-noise data (24 societies, 10 seeds) the engine flags
-  0.03% of clean records and detects at least 97% of 10% water dilution in cow,
-  mixed and buffalo societies, but only about 9 to 24% of 5% dilution and
-  about 7 to 18% of "balanced" adulteration that restores CLR. Reproduce with
-  `python tests/realistic_noise.py --seeds 10`. These numbers are synthetic and
-  unvalidated on field data; see [Methodology](docs/methodology.md).
+  0.013% of clean records and detects at least 94% of 10% water dilution in cow,
+  mixed and buffalo societies, but only about 2 to 15% of 5% dilution and
+  about 2 to 5% of "balanced" adulteration that restores CLR. Reproduce with
+  `python tests/realistic_noise.py --seeds 10` (and `--shared` for common-mode
+  and route-cluster behaviour). These numbers are synthetic and unvalidated on
+  field data; see [Methodology](docs/methodology.md).
 - Guardrail defaults are per milk class and inferred from baseline fat and CLR
   when no class is supplied; supply the class where it is known.
-- SNF is often formula-derived from CLR and fat, so it is not independent
-  evidence, and R1 with R7 still escalate together.
+- SNF is often formula-derived from CLR and fat, so SNF and CLR are treated as
+  one piece of evidence and do not escalate each other. Which one is derived is
+  assumed (`snf_derived`) unless the workbook has a `Solids Provenance` column.
+- Common-mode removal needs at least 6 active societies per facility shift. A
+  shift in more than half the societies is removed and reported as a systemic
+  case only, and a vehicle cluster of 2 societies at 5% dilution is reported
+  about one time in six. Detection of 5% water is lower than in v2 (a cost of
+  the stricter R6 and of removing shift offsets); see the methodology.
 - Hosted multi-tenant use is not ready; see the
   [hosted deployment boundary](docs/hosted-deployment.md).
 
 ## Changelog
 
-See [CHANGELOG.md](CHANGELOG.md). Version 0.2.0 (methodology
-`screening-v2-controlled`) fixes the clean-month "insufficient history" label,
-milk-class-dependent guardrails, false-alarm load, and hidden coordinated events.
+See [CHANGELOG.md](CHANGELOG.md). Version 0.3.0 (methodology
+`screening-v3-composite`) merges the duplicate SNF/CLR rules, removes the
+facility-shift common mode before testing, and reports route and facility
+clusters instead of suppressing them. Version 0.2.0 (`screening-v2-controlled`)
+fixed the clean-month "insufficient history" label, milk-class-dependent
+guardrails, false-alarm load, and hidden coordinated events.
 
 ## Why this project exists
 

@@ -7,7 +7,8 @@ three milk classes with *unclipped* Gaussian noise (the synthetic demo clips at
 
 Used by tests/test_realistic_noise.py and runnable as a measurement script:
 
-    python tests/realistic_noise.py --seeds 10
+    python tests/realistic_noise.py --seeds 10            # detection and false alarms
+    python tests/realistic_noise.py --seeds 10 --shared   # common-mode and route-cluster behaviour
 """
 import argparse
 import json
@@ -225,13 +226,88 @@ def sweep(seeds):
     return rows
 
 
+def measure_shared(seeds, levels=(0.05, 0.10), counts=(2, 3)):
+    """Shared-pattern behaviour: cases on clean months, uniform union-wide shifts, route (vehicle) clusters.
+
+    * clean: shared-pattern cases opened per clean month (should be about zero);
+    * uniform_shift: records flagged when every society moves by the same percentage, with the
+      common-mode subtraction on and off, and the systemic cases opened with it on;
+    * route_cluster: share of trials in which 2 or 3 societies on one vehicle diluted in the same
+      shift open a ROUTE case for that vehicle, and the share of those societies flagged individually.
+    """
+    import dataclasses
+
+    off = dataclasses.replace(pipeline.SCREENING_CONFIG, common_mode=False)
+    seeds = list(seeds)
+    clean_cases, months = {}, 0
+    uniform = {lvl: {"records": 0, "flagged_on": 0, "flagged_off": 0, "systemic_cases": 0} for lvl in (0.03, 0.08)}
+    route = {(lvl, k): [0, 0, 0, 0] for lvl in levels for k in counts}  # trials, route hits, members, individually flagged
+    for seed in seeds:
+        _, history, clean = build_scenario(seed)
+        months += 1
+        for kind, n in analyze(clean, history)["shared_event_cases"]["pattern_type"].value_counts().items():
+            clean_cases[kind] = clean_cases.get(kind, 0) + int(n)
+        for lvl, row in uniform.items():
+            shifted = clean.copy()
+            shifted["clr"] = (shifted["clr"] * (1 - lvl)).round(1)
+            shifted["fat_pct"] = (shifted["fat_pct"] * (1 - lvl)).round(2)
+            shifted["snf_pct"] = (0.25 * shifted["clr"] + 0.22 * shifted["fat_pct"] + 0.72).round(2)
+            on = analyze(shifted, history)
+            row["records"] += len(shifted)
+            row["flagged_on"] += len(on["report"])
+            row["flagged_off"] += len(analyze(shifted, history, config=off)["report"])
+            row["systemic_cases"] += int((on["shared_event_cases"]["pattern_type"] == "COMMON_MODE_SHIFT").sum())
+        rng = np.random.default_rng(seed)
+        dates = sorted(clean["date"].unique())
+        for vehicle in sorted(clean["vehicle"].unique()):
+            date, shift = dates[int(rng.integers(len(dates)))], ("M", "E")[int(rng.integers(2))]
+            slot = clean[(clean["date"] == date) & (clean["shift"] == shift) & (clean["vehicle"] == vehicle)]
+            for lvl in levels:
+                for k in counts:
+                    if len(slot) < k:
+                        continue
+                    df = clean.copy()
+                    idx = slot.index[:k]
+                    for i in idx:
+                        df.loc[i] = adulterate(df.loc[i], "water", lvl)
+                    result = analyze(df, history)
+                    cases = result["shared_event_cases"]
+                    hit = bool(((cases["case_scope"] == "ROUTE") & (cases["vehicle"] == vehicle)
+                                & (cases["screening_date"] == date) & (cases["shift"] == shift)).any())
+                    flagged = len(reportable(result, set(df.loc[idx, "serial_no"].astype(int))))
+                    cell = route[(lvl, k)]
+                    cell[0] += 1
+                    cell[1] += int(hit)
+                    cell[2] += k
+                    cell[3] += flagged
+    pct = lambda a, b: round(100 * a / b, 1) if b else None  # noqa: E731
+    return {
+        "seeds": len(seeds),
+        "clean": {"months": months, "cases_per_month": {k: round(v / months, 2) for k, v in clean_cases.items()}},
+        "uniform_shift": {
+            f"{int(lvl * 100)}%": {
+                "flagged_with_common_mode": r["flagged_on"], "flagged_without": r["flagged_off"],
+                "records": r["records"], "systemic_cases_with": r["systemic_cases"],
+            } for lvl, r in uniform.items()
+        },
+        "route_cluster": {
+            f"{k} societies, {int(lvl * 100)}% water": {
+                "trials": v[0], "route_case_reported_pct": pct(v[1], v[0]), "individually_flagged_pct": pct(v[3], v[2]),
+            } for (lvl, k), v in route.items()
+        },
+    }
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seeds", type=int, default=10)
     parser.add_argument("--supply-class", action="store_true")
     parser.add_argument("--sweep", action="store_true", help="print the false-alarm/detection trade-off curve")
+    parser.add_argument("--shared", action="store_true", help="measure common-mode removal and route-cluster detection")
     args = parser.parse_args(argv)
-    if args.sweep:
+    if args.shared:
+        print(json.dumps(measure_shared(range(args.seeds)), indent=2))
+    elif args.sweep:
         print(json.dumps(sweep(range(args.seeds)), indent=1))
     else:
         print(json.dumps(measure(range(args.seeds), supply_class=args.supply_class), indent=2))
