@@ -49,7 +49,12 @@ build/
 
 # Generated application output
 output/
+out/
+
+# Generated report directories (any `reports/` below the root, and anything non-Python inside the root one)
 reports/
 !/reports/
+/reports/*
+!/reports/*.py
 artifacts/
 demo-output/

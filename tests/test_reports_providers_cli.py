@@ -212,3 +212,29 @@ def test_cli_markdown_is_reproducible(files, tmp_path):
     for d in (a, b):
         run(["--bundle", files["bundle"], "--type", "monthly", "--cases", files["cases"], "--output-dir", d, "--format", "md"])
     assert (a / "monthly_en.md").read_bytes() == (b / "monthly_en.md").read_bytes()
+
+
+def test_cli_default_output_dir_is_the_git_ignored_out_reports(files, tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    assert run(["--bundle", files["bundle"], "--type", "manager"]) == 0
+    capsys.readouterr()
+    assert (tmp_path / "out" / "reports" / "manager_en.md").is_file()
+    assert not (tmp_path / "manager_en.md").exists()
+
+
+def test_gitignore_tracks_only_the_root_reports_package():
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    if not shutil.which("git") or not (root / ".git").exists():
+        pytest.skip("not a git checkout")
+
+    def ignored(p):
+        return subprocess.run(["git", "check-ignore", "-q", p], cwd=root).returncode == 0
+
+    assert not ignored("reports/new_module.py") and not ignored("reports/__init__.py")
+    for generated in ("reports/monthly_en.md", "reports/monthly_en.pdf", "reports/sub/x.md", "out/reports/monthly_en.md",
+                      "apps/reports/x.md"):
+        assert ignored(generated), generated

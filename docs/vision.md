@@ -81,7 +81,7 @@ PP-OCR models on ONNX Runtime, no GPU. About 0.4-0.8 s for a receipt, 1.0-1.5 s 
 
 - `POST /v1/extractions` (apps/api): multipart image plus `doc_type`. Returns proposed fields with status and reasons. Tenant-scoped, subject to the same upload size limit and audited like other uploads. **Nothing is stored** by this call; the client shows the proposal and the user confirms through the normal endpoints.
 - Rapid-test upload accepts an optional strip photo. The strip reader's proposal is stored in `strip_reading` **beside** the human result, never replacing it. The human result remains the record; disagreement is useful data for calibration.
-- PWA: a "Scan slip" button on the entry view fills the form with proposed values, with flagged fields highlighted. The user must confirm.
+- PWA: a "Scan slip" button on the entry view fills the form with proposed values, with flagged fields highlighted. Each flagged field must be confirmed (its own "Value is correct" button) or edited before Save works; the plausibility (range) warning is separate.
 - Config: `DCS_VISION_BACKEND` (default `rapidocr`), `DCS_VISION_CONFIG` (JSON overrides). If the vision extras are not installed, the endpoint answers with a clear "not available" error and everything else works.
 
 ## Calibration protocol (tied to experiment M3)
@@ -163,3 +163,12 @@ Mean time per strip: 35-95 ms. The point of these numbers: on bad photos the rea
 - The hi/gu strings in the PWA need review by native speakers.
 - The Docker image does not include `vision/` yet.
 - No on-device (phone) build was tried.
+
+
+## Operational limits
+
+- Images larger than `VISION_MAX_PIXELS` (default 24 million pixels) are refused from the image header, before any pixel is decoded;
+  JPEGs are decoded at reduced size when the caller gives a maximum side. The API also caps each photo at 5 MB, but it does not limit
+  the total request body: put it behind a reverse proxy with a body-size limit (see `apps/README.md`).
+- The `vision-*` commands print `--help` without the extras and, when Pillow, NumPy or OpenCV are missing, exit with status 2 and the
+  install command instead of a traceback.

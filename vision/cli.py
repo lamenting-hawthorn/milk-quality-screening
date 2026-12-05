@@ -5,10 +5,12 @@ import argparse
 import json
 import sys
 
+from ._cli import friendly
 from .config import VisionConfig
 from .extract import DOC_TYPES, extract_document
 
 
+@friendly("vision-extract")
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="vision-extract", description=__doc__)
     ap.add_argument("image")

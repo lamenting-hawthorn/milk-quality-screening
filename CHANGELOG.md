@@ -30,6 +30,18 @@ AI components are synthetic-only or fake-provider only; see "AI components and t
   (`GroundingConfig(farmer_template_only=True)` provides one).
 - Hindi and Gujarati text is machine-generated and needs native-speaker review; reports in those languages say so.
 
+### independent-review fixes (this release)
+
+- Reports: free text excluded from reports and prompts (see above); validator bypasses closed (invisible characters, number words,
+  bare domains, placeholders in URLs, more accusation terms); default output moved to `out/reports/` and `.gitignore` tightened so only
+  the root `reports/` Python package is tracked.
+- Decision layer: final priority/action can never exceed the engine's, per field (the PERSISTENT floor only limits lowering; explicit
+  check instead of `assert`; `lowered` per field); invalid wire answers (NaN/inf, out of range, not summing to 1, score inconsistent with
+  probabilities) are backend failures: rule fallback and escalate; NaN confidence escalates; audit chain is safe across processes
+  (`flock`, tail hash re-read under the lock) and decision audit entries are written after the ingest transaction commits (or marked
+  `rolled_back`); model inference inside ingest is bounded by `DCS_DECISION_BUDGET_S` (default 2 s), the rest gets the rule mapping and
+  `rescore_pending`; `DCS_DECISION_SALT` documented, `DECISION_LAYER_SALT` accepted as an alias.
+
 ### decision layer (experiment M7)
 
 New package `decision_layer/`: a "System One" layer **above** the statistical engines. It answers typed questions about a case an
@@ -76,7 +88,8 @@ for a person to confirm; rapid-test readings remain screening aids confirmed by 
   `rapid_tests.strip_reading` column (migration 2) next to, never over, the human result. `DCS_VISION`, `DCS_VISION_BACKEND`,
   `DCS_VISION_CONFIG`, `DCS_STRIP_KIT`.
 - **PWA**: "Scan slip" on the entry form pre-fills values for confirmation (en/hi/gu strings; hi/gu need native review);
-  flagged values stay highlighted and the first Save tap is held until they are edited or the tap is repeated.
+  every flagged value stays highlighted and blocks Save until that field is confirmed with its own "Value is correct" button or edited (no "tap Save again" shortcut); the out-of-range warning is separate and still asks for one deliberate second tap.
+- CLIs print `--help` and a one-line install hint (exit status 2) when Pillow, NumPy or OpenCV are missing. Images over `VISION_MAX_PIXELS` (default 24 MP, was 50 MP) are refused from the header before decoding; JPEGs are decoded at reduced size when a `max_side` is given. Run the API behind a reverse proxy that limits request bodies.
 - Packaging: extras `vision` (OpenCV, Pillow, RapidOCR, zxing-cpp) and `vision-mirage` (cactus-compute); CLIs `vision-eval`,
   `vision-extract`, `vision-synth`, `vision-calibrate`. See `docs/vision.md`.
 

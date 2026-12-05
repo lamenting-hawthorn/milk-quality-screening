@@ -15,8 +15,17 @@ import time
 from collections import defaultdict
 from typing import Any
 
+from ._cli import friendly, missing_extra_message
 from .parsing import group_rows
-from .synth.dataset import DOC_CONDITIONS, DOC_TYPES, STRIP_COND_NAMES, generate
+
+try:  # the synthetic generators need NumPy and Pillow; `--help` must still work without them
+    from .synth.dataset import DOC_CONDITIONS, DOC_TYPES, STRIP_COND_NAMES, generate
+except ImportError as _exc:  # pragma: no cover - exercised by tests with the import mocked absent
+    DOC_CONDITIONS = DOC_TYPES = STRIP_COND_NAMES = ()
+    generate = None  # type: ignore[assignment]
+    _SYNTH_IMPORT_ERROR: ImportError | None = _exc
+else:
+    _SYNTH_IMPORT_ERROR = None
 
 SYNTHETIC_NOTE = ("SYNTHETIC IMAGES: these numbers check the pipeline and compare backends. They do NOT validate "
                   "real-world accuracy on real slips, registers, labels or strips.")
@@ -211,19 +220,23 @@ def _table(title: str, rows: dict) -> str:
     return "\n".join(lines)
 
 
+@friendly("vision-eval")
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="vision-eval", description=__doc__.split("\n\n")[0])
     ap.add_argument("--suite", choices=["docs", "strips", "all"], default="all")
     ap.add_argument("--backend", default="rapidocr", help="rapidocr | mirage | fake (docs suite)")
     ap.add_argument("--weights", help="local mirage.cact")
-    ap.add_argument("--doc-type", action="append", choices=DOC_TYPES, help="repeat; default all four")
-    ap.add_argument("--doc-condition", action="append", choices=DOC_CONDITIONS, help="repeat; default clean,rotate,blur,noise,lowlight,glare,field,harsh")
-    ap.add_argument("--strip-condition", action="append", choices=STRIP_COND_NAMES, help="repeat; default all")
+    ap.add_argument("--doc-type", action="append", choices=DOC_TYPES or None, help="repeat; default all four")
+    ap.add_argument("--doc-condition", action="append", choices=DOC_CONDITIONS or None, help="repeat; default clean,rotate,blur,noise,lowlight,glare,field,harsh")
+    ap.add_argument("--strip-condition", action="append", choices=STRIP_COND_NAMES or None, help="repeat; default all")
     ap.add_argument("--kit", default="demo_panel6")
     ap.add_argument("-n", type=int, default=6, help="images per condition")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--json", help="write full results here")
     a = ap.parse_args(argv)
+    if _SYNTH_IMPORT_ERROR is not None:
+        print(missing_extra_message("vision-eval", _SYNTH_IMPORT_ERROR), file=sys.stderr)
+        return 2
 
     result: dict = {"note": SYNTHETIC_NOTE, "n_per_condition": a.n, "seed": a.seed}
     print(SYNTHETIC_NOTE)

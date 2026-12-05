@@ -57,7 +57,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--farmer-id", help="select the alert for this farmer (with --type farmer)")
     ap.add_argument("--contact", help="contact text for farmer notices (default: a placeholder)")
     ap.add_argument("--farmer-name", help="salutation name for farmer notices (default: a generic word)")
-    ap.add_argument("--output-dir", default=".", help="where to write files (default: current directory)")
+    ap.add_argument("--output-dir", default="out/reports", help="where to write files (default: out/reports, which Git ignores)")
     ap.add_argument("--output", help="output file stem (default: <type>_<lang>[_<subject>])")
     ap.add_argument("--format", help="comma list of md,pdf,txt (default md,pdf for monthly/case; md,txt for farmer/manager; txt is the send-ready message only)")
     ap.add_argument("--stdout", action="store_true", help="print the Markdown instead of writing files")

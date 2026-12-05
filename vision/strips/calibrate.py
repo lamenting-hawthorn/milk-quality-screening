@@ -18,9 +18,17 @@ import json
 import sys
 from collections import defaultdict
 
-import numpy as np
+from .._cli import friendly, missing_extra_message
 
-from .color import delta_e2000
+try:  # NumPy is needed for the fit; `--help` must work without it
+    import numpy as np
+
+    from .color import delta_e2000
+except ImportError as _exc:  # pragma: no cover - exercised by tests with the import mocked absent
+    np = None  # type: ignore[assignment]
+    _IMPORT_ERROR: ImportError | None = _exc
+else:
+    _IMPORT_ERROR = None
 
 
 def fit_test(rows: list[dict]) -> dict:
@@ -51,11 +59,15 @@ def fit_test(rows: list[dict]) -> dict:
                      "calibration_wrong_calls": int(np.sum(called & (guess != truth)))}}
 
 
+@friendly("vision-calibrate")
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="vision-calibrate", description=__doc__.split("\n\n")[0])
     ap.add_argument("measurements", help="CSV: test,truth,L,a,b[,lot]")
     ap.add_argument("--min-per-class", type=int, default=20)
     a = ap.parse_args(argv)
+    if _IMPORT_ERROR is not None:
+        print(missing_extra_message("vision-calibrate", _IMPORT_ERROR), file=sys.stderr)
+        return 2
     by_test: dict[str, list[dict]] = defaultdict(list)
     with open(a.measurements, newline="", encoding="utf-8") as fh:
         for r in csv.DictReader(fh):
