@@ -650,7 +650,7 @@ def test_legacy_r8_is_disabled_even_when_five_rows_exceed_p90():
     assert flagged.empty
 
 
-def test_seasonal_filter_suppresses_directional_facility_wide_flags():
+def test_flag_context_reports_the_flagged_share_but_never_suppresses_records():
     all_records = _records(
         [
             {"dcs": float(dcs), "society_name": f"Society {dcs}"}
@@ -670,26 +670,39 @@ def test_seasonal_filter_suppresses_directional_facility_wide_flags():
         ]
     )
 
-    filtered = pipeline.seasonal_filter(flagged, all_records)
+    annotated = pipeline.annotate_flag_context(flagged, all_records)
 
-    assert filtered["pct_flagged"].eq(40.0).all()
-    assert filtered["seasonal_likely"].eq(1).all()
+    assert annotated["pct_flagged"].eq(40.0).all()
+    assert annotated["seasonal_likely"].eq(0).all()  # retired suppression flag: nothing is dropped
+    assert pipeline.seasonal_filter is pipeline.annotate_flag_context  # deprecated alias
 
 
 @pytest.mark.parametrize(
     ("row", "expected"),
     [
-        (
+        (  # SNF and CLR together are one derived-measurement signal: no escalation by themselves
             {"R1_snf_drop": 1, "R7_clr_drop": 1},
-            ("LOW_DENSITY_COMPOSITION_SCREEN", "RESAMPLE", "S1_7"),
+            ("LOW_DENSITY_COMPOSITION_SCREEN", "REVIEW", "S1_7"),
         ),
         (
             {"R2_snf_spike": 1, "R5_clr_spike": 1},
-            ("HIGH_DENSITY_COMPOSITION_SCREEN", "RESAMPLE", "S2_5"),
+            ("HIGH_DENSITY_COMPOSITION_SCREEN", "REVIEW", "S2_5"),
+        ),
+        (  # independent corroboration (fat moving too, or both genuinely measured) escalates
+            {"RL_low_solids_density": 1, "R1_snf_drop": 1, "R7_clr_drop": 1, "independent_corroboration": 1},
+            ("LOW_DENSITY_COMPOSITION_SCREEN", "RESAMPLE", "S1_7"),
         ),
         (
+            {"RH_high_solids_density": 1, "R5_clr_spike": 1, "independent_corroboration": 1},
+            ("HIGH_DENSITY_COMPOSITION_SCREEN", "RESAMPLE", "S2_5"),
+        ),
+        (  # one representation crossing is still the same composite signal
             {"R5_clr_spike": 1},
-            ("HIGH_DENSITY_SCREEN", "REVIEW", "S5"),
+            ("HIGH_DENSITY_COMPOSITION_SCREEN", "REVIEW", "S2_5"),
+        ),
+        (
+            {"R3_fat_drop": 1},
+            ("LOW_FAT_SCREEN", "REVIEW", "S3"),
         ),
         (
             {
@@ -872,7 +885,7 @@ def test_report_bundle_contains_human_report_sections():
     assert "detail_logs" in sections
     assert "action_plan" in sections
     assert "methodology" in sections
-    assert result["report_bundle"]["methodology_version"] == "screening-v2-controlled"
+    assert result["report_bundle"]["methodology_version"] == "screening-v3-composite"
     assert "confirm" in result["report_bundle"]["disclaimer"].lower()
     assert "screening_distribution" in sections
     serialized = str(result["report_bundle"])

@@ -148,13 +148,15 @@ def coordinated(scenarios):
     return rn.coordinated_event(clean, history, level=0.20, fraction=0.4)
 
 
-def test_coordinated_event_is_suppressed_from_individual_report_but_opens_facility_case(coordinated):
+def test_coordinated_event_stays_in_individual_report_and_opens_facility_case(coordinated):
     result, serials = coordinated
-    assert len(set(result["flagged"]["serial_no"].astype(int)) & serials) >= 0.9 * len(serials)  # rules do fire
-    assert not (set(result["report"]["serial_no"].astype(int)) & serials)  # routed away from individual report
+    flagged = set(result["flagged"]["serial_no"].astype(int)) & serials
+    assert len(flagged) >= 0.9 * len(serials)  # rules fire
+    assert flagged <= set(result["report"]["serial_no"].astype(int))  # and nothing is suppressed any more
+    assert (result["flagged"]["seasonal_likely"] == 0).all()
 
     cases = result["shared_event_cases"]
-    facility = cases[cases["case_scope"] == "FACILITY"]
+    facility = cases[(cases["case_scope"] == "FACILITY") & (cases["pattern_type"] == "FACILITY_CLUSTER")]
     assert len(facility) == 1
     row = facility.iloc[0]
     assert row["screening_date"] == "15-03-2026" and row["shift"] == "M"
@@ -164,7 +166,7 @@ def test_coordinated_event_is_suppressed_from_individual_report_but_opens_facili
     bundle = result["report_bundle"]
     assert bundle["shared_event_cases"] and bundle["sections"]["shared_event_review"]["rows"]
     assert bundle["sections"]["audit_trail"]["shared_event_cases"] == len(cases)
-    assert "shared event" in bundle["sections"]["executive_summary"]["summary"]
+    assert "shared-pattern review case" in bundle["sections"]["executive_summary"]["summary"]
     assert result["mode"] == "detection"
 
 
@@ -181,8 +183,9 @@ def test_vehicle_concentrated_event_opens_route_cases(scenarios):
     routes = cases[cases["case_scope"] == "ROUTE"]
     assert set(routes["vehicle"]) == {"V0", "V1", "V2"}
     assert (routes["societies_affected"] >= 2).all()
-    assert (cases["case_scope"] == "FACILITY").sum() == 1
-    assert "V0" in cases[cases["case_scope"] == "FACILITY"].iloc[0]["recommended_next_step"]
+    cluster = cases[cases["pattern_type"] == "FACILITY_CLUSTER"]
+    assert len(cluster) == 1
+    assert "V0" in cluster.iloc[0]["recommended_next_step"]
 
 
 def test_shared_event_cases_reach_review_cases_sqlite_bundle_and_pdf(monkeypatch, tmp_path):
