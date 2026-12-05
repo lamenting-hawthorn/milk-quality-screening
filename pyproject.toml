@@ -38,6 +38,9 @@ reporting = [
   "matplotlib>=3.8",
   "reportlab>=4.0",
 ]
+ml = [
+  "scikit-learn>=1.4",
+]
 dev = [
   "pytest>=8.0",
   "pytest-cov>=5.0",
@@ -52,6 +55,8 @@ milk-quality-supabase = "supabase_pipeline:main"
 milk-quality-synthetic-data = "synthetic_data:main"
 milk-quality-demo = "demo:main"
 milk-quality-cases = "case_workflow:main"
+farmer-screening-eval = "farmer_screening.evaluate:main"
+farmer-screening-run = "farmer_screening.cli:main"
 
 [project.urls]
 Documentation = "https://github.com/lamenting-hawthorn/milk-quality-screening#readme"
@@ -59,6 +64,7 @@ Issues = "https://github.com/lamenting-hawthorn/milk-quality-screening/issues"
 Source = "https://github.com/lamenting-hawthorn/milk-quality-screening"
 
 [tool.setuptools]
+packages = ["farmer_screening"]
 py-modules = ["pipeline", "build_report", "supabase_pipeline", "synthetic_data", "demo", "case_workflow"]
 
 [tool.pytest.ini_options]
