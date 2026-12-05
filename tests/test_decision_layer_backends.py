@@ -209,7 +209,7 @@ def test_answer_from_wire_validates():
 # ---------------------------------------------------------------- S2: wire-answer validation
 import math  # noqa: E402
 
-from decision_layer.core import BackendError, DecisionResponse, InvalidAnswerError  # noqa: E402
+from decision_layer.core import DecisionResponse, InvalidAnswerError  # noqa: E402
 
 CHOICE_Q = Question("c", "choice", "x", {"a": "A", "b": "B"})
 SCORE_Q = Question("s", "score", "x", ("l0", "l1", "l2"))
