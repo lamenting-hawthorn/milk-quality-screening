@@ -29,8 +29,62 @@ jobs:
       - name: Install project
         run: python -m pip install --upgrade pip && python -m pip install -e ".[reporting,dev]"
 
+      - name: Lint
+        run: ruff check .
+
       - name: Run tests
         run: pytest
 
       - name: Verify modules compile
         run: python -m compileall -q pipeline.py build_report.py supabase_pipeline.py
+
+  apps-api:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: apps/api/requirements*.txt
+
+      - name: Install API dependencies
+        run: python -m pip install --upgrade pip && python -m pip install -r apps/api/requirements.txt -r apps/api/requirements-farmer.txt
+
+      - name: Run API tests
+        working-directory: apps/api
+        run: python -m pytest -q
+
+  apps-pwa:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: apps/dcs-pwa/package-lock.json
+
+      - name: Install PWA dependencies
+        working-directory: apps/dcs-pwa
+        run: npm ci
+
+      - name: Run PWA tests
+        working-directory: apps/dcs-pwa
+        run: npm test
+
+      - name: Build PWA
+        working-directory: apps/dcs-pwa
+        run: npm run build
