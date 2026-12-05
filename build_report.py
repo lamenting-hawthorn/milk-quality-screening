@@ -200,8 +200,10 @@ def render_report_bundle(bundle, output_path=None):
         "9. Methodology Summary",
         "10. Recommendations",
     ]
+    if bundle.get("shared_event_cases"):
+        toc.insert(6, "6A. Shared Events - Facility and Route Review")
     if bundle["processing_metrics"]["mode"] != "detection":
-        toc.insert(6, "Calibration Watchlist")
+        toc.insert(7 if bundle.get("shared_event_cases") else 6, "Calibration Watchlist")
     for item in toc:
         story.append(Paragraph(item, styles["body"]))
     story.append(PageBreak())
@@ -236,6 +238,7 @@ def render_report_bundle(bundle, output_path=None):
     audit_rows = [
         ["Initial screening signals", f"{audit['initial_flags']:,}"],
         ["Shared-event filtered", f"{audit['seasonal_suppressed']:,}"],
+        ["Shared-event review cases (facility/route)", f"{audit.get('shared_event_cases', 0):,}"],
         ["Final review candidates", f"{audit['final_flags']:,}"],
         ["Mode", bundle["processing_metrics"]["mode"]],
     ]
@@ -369,9 +372,38 @@ def render_report_bundle(bundle, output_path=None):
             seen += 1
             if seen >= 8:
                 break
+    elif bundle["processing_metrics"]["mode"] == "detection":
+        story.append(Paragraph("No screening records this period: no society produced a reportable signal against its eligible baseline.", styles["body"]))
     else:
         story.append(Paragraph("No reportable screening candidates are present in this month. Review the calibration watchlist instead.", styles["body"]))
     story.append(PageBreak())
+
+    shared_rows = bundle.get("shared_event_cases") or []
+    if shared_rows:
+        story.append(Paragraph("6A. Shared Events - Facility and Route Review", styles["h1"]))
+        story.append(Paragraph(bundle["sections"]["shared_event_review"]["interpretation"], styles["body"]))
+        story.append(Spacer(1, 6))
+        small_p = styles["tiny"]
+        rows = [["Scope", "Date", "Sh", "Dir", "Vehicle", "Societies", "% moving", "Priority", "Next step"]]
+        for row in shared_rows:
+            affected = row.get("societies_affected")
+            rows.append([
+                row.get("case_scope", ""), row.get("screening_date", ""), row.get("shift", ""),
+                row.get("event_direction", ""), row.get("vehicle") or "-",
+                int(affected) if affected is not None else "",
+                f"{float(row.get('pct_flagged') or 0):.0f}%", row.get("priority", ""),
+                Paragraph(str(row.get("recommended_next_step", ""))[:260], small_p),
+            ])
+        table = Table(rows, colWidths=[1.5 * cm, 1.8 * cm, 0.7 * cm, 1.0 * cm, 1.4 * cm, 1.3 * cm, 1.3 * cm, 1.3 * cm, 6.7 * cm], repeatRows=1)
+        table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(BRAND)),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("GRID", (0, 0), (-1, -1), 0.2, colors.grey),
+            ("FONTSIZE", (0, 0), (-1, -1), 7.0),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ]))
+        story.append(table)
+        story.append(PageBreak())
 
     if bundle["processing_metrics"]["mode"] != "detection":
         story.append(Paragraph("7. Calibration Watchlist", styles["h1"]))

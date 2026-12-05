@@ -6,12 +6,15 @@ with enough history, and builds one canonical analysis bundle used by both the
 human PDF report and Supabase persistence.
 """
 import argparse
+import dataclasses
 import datetime as _dt
 import hashlib
 import json
+import math
 import re
 import sqlite3
 from contextlib import closing
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -66,6 +69,7 @@ COLMAP_A = {
     "Kg. Snf": "kg_snf",
     "Rate": "rate",
     "Amount": "amount",
+    "Milk Class": "milk_class",
 }
 
 COLMAP_B = {
@@ -83,6 +87,7 @@ COLMAP_B = {
     "Kg. Snf": "kg_snf",
     "Rate": "rate",
     "Amount": "amount",
+    "Milk Class": "milk_class",
 }
 
 KEEP = [
@@ -100,14 +105,89 @@ KEEP = [
     "kg_snf",
     "rate",
     "amount",
+    "milk_class",
 ]
 
 METRICS = ["fat_pct", "snf_pct", "clr", "qty"]
-METHODOLOGY_VERSION = "screening-v1-safety"
+METHODOLOGY_VERSION = "screening-v2-controlled"
 SCREENING_DISCLAIMER = (
     "This system prioritizes records for review and confirmatory testing. "
     "It does not identify an adulterant, establish intent, or prove fraud."
 )
+
+
+# ---------------------------------------------------------------------------
+# Screening configuration (single place for every tunable threshold)
+# ---------------------------------------------------------------------------
+MILK_CLASSES = ("cow", "mixed", "buffalo")
+
+
+@dataclass(frozen=True)
+class Guardrails:
+    """Minimum absolute change from the society's own baseline mean.
+
+    Units are percentage points for fat and SNF and CLR units for CLR. A rule
+    needs both its z-score condition and the matching guardrail, so a
+    low-variance society cannot be flagged for a practically trivial change.
+    """
+
+    snf_drop: float
+    snf_rise: float
+    fat_drop: float
+    clr_drop: float
+    clr_rise: float
+
+
+@dataclass(frozen=True)
+class ScreeningConfig:
+    """Explainable, configurable thresholds. Override with dataclasses.replace()."""
+
+    # Per-class default guardrails (relative to each society's baseline mean).
+    guardrails: dict = field(default_factory=lambda: {
+        "cow": Guardrails(snf_drop=0.5, snf_rise=0.7, fat_drop=0.5, clr_drop=2.0, clr_rise=1.5),
+        "mixed": Guardrails(snf_drop=0.6, snf_rise=0.8, fat_drop=0.7, clr_drop=2.2, clr_rise=1.7),
+        "buffalo": Guardrails(snf_drop=0.7, snf_rise=0.9, fat_drop=0.9, clr_drop=2.4, clr_rise=1.9),
+    })
+    # Milk-class inference from baseline means, used only when no class is supplied.
+    # Each metric votes; disagreement resolves to "mixed".
+    fat_class_bounds: tuple = (4.8, 6.0)  # < first: cow, < second: mixed, else buffalo
+    clr_class_bounds: tuple = (28.2, 29.4)
+    # False-alarm control: a rule fires only with sustained or large evidence.
+    single_record_z: float = 3.5  # one record this extreme is enough on its own
+    use_cusum: bool = True
+    cusum_k: float = 0.5  # reference value (slack) in z units
+    cusum_h: float = 5.0  # decision interval in z units
+    cusum_z_cap: float = 6.0  # one outlier cannot dominate the statistic
+    # Recurring indicator: signals must exceed what chance predicts.
+    expected_false_alarm_rate: float = 0.002  # per-record null rate; measured clean rate is ~0.0003 (see docs)
+    recurring_alpha: float = 0.01
+    recurring_min_signals: int = 2
+    # Shared events.
+    shared_event_fraction: float = 0.30
+    route_share: float = 0.5  # share of a vehicle's active societies that must move together
+    route_min_societies: int = 2
+
+
+SCREENING_CONFIG = ScreeningConfig()
+
+
+def infer_milk_class(fat_mean, clr_mean, config=SCREENING_CONFIG):
+    """Infer cow/mixed/buffalo from baseline fat and CLR means (fat and CLR each vote)."""
+
+    def vote(value, bounds):
+        return 0 if value < bounds[0] else 1 if value < bounds[1] else 2
+
+    fat_vote = vote(fat_mean, config.fat_class_bounds)
+    clr_vote = vote(clr_mean, config.clr_class_bounds)
+    return MILK_CLASSES[fat_vote] if fat_vote == clr_vote else "mixed"
+
+
+def normalize_milk_class(value):
+    """Return cow/mixed/buffalo for a supplied label, or None when blank/unrecognized."""
+    if value is None or (isinstance(value, float) and pd.isna(value)):
+        return None
+    text = str(value).strip().lower()
+    return text if text in MILK_CLASSES else None
 
 
 class InputValidationError(ValueError):
@@ -155,6 +235,9 @@ FLAG_COLUMNS = [
     "explanation",
     "confidence_base",
     "confidence_note",
+    "milk_class",
+    "milk_class_source",
+    "evidence_basis",
 ]
 REVIEW_CASE_COLUMNS = [
     "case_id",
@@ -171,6 +254,10 @@ REVIEW_CASE_COLUMNS = [
     "recommended_next_step",
     "disposition",
     "confirmation_reference",
+    "case_scope",
+    "vehicle",
+    "societies_affected",
+    "pct_flagged",
 ]
 
 
@@ -270,6 +357,13 @@ def inspect_collection_frame(df, facility, month, year, preview_rows=20):
         lambda current: f"{current}; missing_society_name".strip("; ")
     )
 
+    if "milk_class" in data_rows.columns:
+        supplied = data_rows["milk_class"].notna() & data_rows["milk_class"].astype(str).str.strip().ne("")
+        invalid_class = supplied & data_rows["milk_class"].map(normalize_milk_class).isna()
+        reasons.loc[invalid_class] = reasons.loc[invalid_class].map(
+            lambda current: f"{current}; invalid_milk_class".strip("; ")
+        )
+
     rejected = data_rows[reasons.ne("")].copy()
     rejected.insert(0, "source_row", source_row.loc[rejected.index])
     rejected["rejection_reason"] = reasons.loc[rejected.index]
@@ -278,6 +372,8 @@ def inspect_collection_frame(df, facility, month, year, preview_rows=20):
     accepted["society_name"] = accepted["society_name"].astype(str).str.strip()
     accepted["shift"] = canonical_shifts.loc[accepted.index]
     accepted["vehicle"] = accepted["vehicle"].astype(str).str.strip()
+    if "milk_class" in accepted.columns:
+        accepted["milk_class"] = accepted["milk_class"].map(normalize_milk_class)
     accepted["facility"] = facility
     accepted["file_month"] = int(month)
     accepted["file_year"] = int(year)
@@ -508,6 +604,13 @@ def _legacy_baseline_row(facility, dcs, season, group):
     return row
 
 
+SHARED_EVENT_COLUMNS = [
+    "case_id", "facility", "file_year", "file_month", "screening_date", "shift", "case_scope", "vehicle",
+    "event_direction", "societies_affected", "total_active", "route_active", "pct_flagged", "serial_nos",
+    "event_screening_category", "screening_category", "priority", "recommended_next_step",
+]
+
+
 def _empty_flagged_frame():
     return pd.DataFrame(columns=FLAG_COLUMNS)
 
@@ -516,40 +619,172 @@ def zscore(value, mean, std):
     return 0.0 if std in (None, 0) or pd.isna(std) else (value - mean) / std
 
 
-def apply_rules(df, baselines):
+def _baseline_lookup(baselines):
+    return {(row["facility"], row["dcs"], row["season"]): row for _, row in baselines.iterrows()}
+
+
+def _resolve_baseline(lookup, facility, dcs, season):
+    """Pick the seasonal baseline, else the all-year fallback; return (baseline, low_seasonal)."""
+    baseline = lookup.get((facility, dcs, season))
+    if baseline is not None and int(baseline.get("eligible", 1)) == 1 and baseline["record_count"] >= 15:
+        return baseline, 0
+    fallback = lookup.get((facility, dcs, "all"))
+    if fallback is None or int(fallback.get("eligible", 1)) == 0 or fallback["record_count"] < 30:
+        return None, 0
+    return fallback, 1
+
+
+def has_screenable_baseline(df, baselines):
+    """True when at least one society in df has an eligible baseline the rules can use."""
+    if baselines is None or not len(baselines):
+        return False
+    lookup = _baseline_lookup(baselines)
+    keys = df[["facility", "dcs", "season"]].drop_duplicates()
+    return any(
+        _resolve_baseline(lookup, row.facility, row.dcs, row.season)[0] is not None
+        for row in keys.itertuples(index=False)
+    )
+
+
+def resolve_milk_classes(df, baselines, milk_classes=None, config=SCREENING_CONFIG):
+    """Return {(facility, dcs): (milk_class, source)} for every society with a usable baseline.
+
+    Priority: a `milk_class` column on the records, then the `milk_classes` mapping
+    (keyed by dcs or (facility, dcs)), then inference from the baseline fat and CLR means.
+    """
+    milk_classes = milk_classes or {}
+    lookup = _baseline_lookup(baselines) if baselines is not None and len(baselines) else {}
+    supplied_column = {}
+    if "milk_class" in df.columns:
+        for key, group in df.groupby(["facility", "dcs"]):
+            values = group["milk_class"].map(normalize_milk_class).dropna()
+            if len(values):
+                supplied_column[key] = values.mode().iloc[0]
+    resolved = {}
+    for (facility, dcs), group in df.groupby(["facility", "dcs"]):
+        key = (facility, dcs)
+        explicit = supplied_column.get(key) or normalize_milk_class(
+            milk_classes.get(key, milk_classes.get(dcs))
+        )
+        if explicit:
+            resolved[key] = (explicit, "supplied")
+            continue
+        baseline, _ = _resolve_baseline(lookup, facility, dcs, group["season"].iloc[0])
+        if baseline is not None:
+            resolved[key] = (infer_milk_class(baseline["fat_pct_mean"], baseline["clr_mean"], config), "inferred")
+    return resolved
+
+
+def _record_order(df):
+    dates = pd.to_datetime(df["date"], format="%d-%m-%Y", errors="coerce")
+    shifts = df["shift"].map({"M": 0, "E": 1}).fillna(2)
+    return pd.DataFrame({"d": dates.fillna(pd.Timestamp("1900-01-01")), "s": shifts, "pos": range(len(df))}, index=df.index)
+
+
+def _cusum_alarms(z_values, config):
+    """One-sided upper/lower CUSUM over a time-ordered z series; True where the statistic exceeds h."""
+    up = down = 0.0
+    alarms_up, alarms_down = [], []
+    for z in z_values:
+        z = max(-config.cusum_z_cap, min(config.cusum_z_cap, z))
+        up = max(0.0, up + z - config.cusum_k)
+        down = max(0.0, down - z - config.cusum_k)
+        alarms_up.append(up > config.cusum_h)
+        alarms_down.append(down > config.cusum_h)
+    return alarms_up, alarms_down
+
+
+def apply_rules(df, baselines, milk_classes=None, config=SCREENING_CONFIG):
+    """Apply R1-R7 with relative guardrails and sustained-evidence control.
+
+    A rule fires only when (a) its z-score condition holds, (b) the deviation from
+    the society's own baseline mean exceeds the milk-class guardrail, and (c) there
+    is evidence beyond a single ordinary tail draw: either |z| >= config.single_record_z
+    on a metric the rule uses, or that metric's within-month CUSUM is in alarm.
+    """
     if baselines is None or not len(baselines):
         return _empty_flagged_frame()
-    lookup = {(row["facility"], row["dcs"], row["season"]): row for _, row in baselines.iterrows()}
+    lookup = _baseline_lookup(baselines)
+    classes = resolve_milk_classes(df, baselines, milk_classes, config)
+    order = _record_order(df)
+    order_date, order_shift = order["d"].tolist(), order["s"].tolist()
+
+    # Pass 1: baseline resolution and z-scores per record.
+    prepared = {}
+    for position, record in enumerate(df.itertuples(index=False)):
+        baseline, low_seasonal = _resolve_baseline(lookup, record.facility, record.dcs, record.season)
+        if baseline is None:
+            continue
+        prepared[position] = {
+            "record": record,
+            "baseline": baseline,
+            "low_seasonal": low_seasonal,
+            "z": {
+                "fat": zscore(record.fat_pct, baseline["fat_pct_mean"], baseline["fat_pct_std"]),
+                "snf": zscore(record.snf_pct, baseline["snf_pct_mean"], baseline["snf_pct_std"]),
+                "clr": zscore(record.clr, baseline["clr_mean"], baseline["clr_std"]),
+                "qty": zscore(record.qty, baseline["qty_mean"], baseline["qty_std"]),
+            },
+        }
+
+    # Pass 2: within-month CUSUM per society and metric, in collection order.
+    alarms = {}
+    if config.use_cusum:
+        by_society = {}
+        for position, item in prepared.items():
+            by_society.setdefault((item["record"].facility, item["record"].dcs), []).append(position)
+        for positions in by_society.values():
+            ordered = sorted(positions, key=lambda p: (order_date[p], order_shift[p], p))
+            for metric in ("fat", "snf", "clr", "qty"):
+                up, down = _cusum_alarms([prepared[p]["z"][metric] for p in ordered], config)
+                for p, a_up, a_down in zip(ordered, up, down):
+                    alarms[(p, metric, "up")] = a_up
+                    alarms[(p, metric, "down")] = a_down
+
     flagged_rows = []
-    for record in df.itertuples(index=False):
-        baseline = lookup.get((record.facility, record.dcs, record.season))
-        low_seasonal = 0
-        if baseline is None or int(baseline.get("eligible", 1)) == 0 or baseline["record_count"] < 15:
-            fallback = lookup.get((record.facility, record.dcs, "all"))
-            if fallback is None or int(fallback.get("eligible", 1)) == 0 or fallback["record_count"] < 30:
-                continue
-            baseline = fallback
-            low_seasonal = 1
-        thin = baseline["record_count"] < 30
-        z_fat = zscore(record.fat_pct, baseline["fat_pct_mean"], baseline["fat_pct_std"])
-        z_snf = zscore(record.snf_pct, baseline["snf_pct_mean"], baseline["snf_pct_std"])
-        z_clr = zscore(record.clr, baseline["clr_mean"], baseline["clr_std"])
-        z_qty = zscore(record.qty, baseline["qty_mean"], baseline["qty_std"])
+    for position, item in prepared.items():
+        record, baseline, low_seasonal, z = item["record"], item["baseline"], item["low_seasonal"], item["z"]
+        milk_class, class_source = classes[(record.facility, record.dcs)]
+        guard = config.guardrails[milk_class]
+        z_fat, z_snf, z_clr, z_qty = z["fat"], z["snf"], z["clr"], z["qty"]
 
-        r1 = int(z_snf < -2.0 and record.snf_pct < 8.0)
-        r2 = int(z_snf > 2.0 and record.snf_pct > 9.2)
-        r3 = int(z_fat < -2.5 and record.fat_pct < (baseline["fat_pct_mean"] - 2.0))
-        r4 = int(z_snf > 1.5 and z_fat < -0.5 and record.snf_pct > 9.0)
-        r5 = int(z_clr > 2.0 and record.clr >= 29)
-        r6 = int(z_qty > 2.0 and (z_fat < -1.5 or z_snf < -1.5))
-        r7 = int(z_clr < -2.0 and record.clr < 25)
+        def evidence(metric, direction, position=position, z=z):
+            value = z[metric]
+            if (value >= config.single_record_z) if direction == "up" else (value <= -config.single_record_z):
+                return "single_record"
+            if alarms.get((position, metric, direction)):
+                return "cusum"
+            return None
 
-        if thin:
-            keep_any = any([z_snf < -3.5, z_snf > 3.5, z_fat < -3.5, z_fat > 3.5, z_clr < -3.5, z_clr > 3.5])
-            if not keep_any:
-                r1 = r2 = r3 = r4 = r5 = r6 = r7 = 0
+        d_snf = record.snf_pct - baseline["snf_pct_mean"]
+        d_fat = record.fat_pct - baseline["fat_pct_mean"]
+        d_clr = record.clr - baseline["clr_mean"]
+        fired = {}
+        if z_snf < -2.0 and -d_snf >= guard.snf_drop:
+            fired["R1"] = [evidence("snf", "down")]
+        if z_snf > 2.0 and d_snf >= guard.snf_rise:
+            fired["R2"] = [evidence("snf", "up")]
+        if z_fat < -2.5 and -d_fat >= guard.fat_drop:
+            fired["R3"] = [evidence("fat", "down")]
+        if z_snf > 1.5 and z_fat < -0.5 and d_snf >= guard.snf_rise:
+            fired["R4"] = [evidence("snf", "up"), evidence("fat", "down")]
+        if z_clr > 2.0 and d_clr >= guard.clr_rise:
+            fired["R5"] = [evidence("clr", "up")]
+        if z_qty > 2.0 and (z_fat < -1.5 or z_snf < -1.5):
+            fired["R6"] = [evidence("qty", "up"), evidence("fat", "down"), evidence("snf", "down")]
+        if z_clr < -2.0 and -d_clr >= guard.clr_drop:
+            fired["R7"] = [evidence("clr", "down")]
+        # A rule survives only with sustained or large evidence on a metric it uses.
+        bases = {rule: [e for e in found if e] for rule, found in fired.items()}
+        bases = {rule: found for rule, found in bases.items() if found}
+        rules = {f"R{n}": int(f"R{n}" in bases) for n in range(1, 8)}
 
-        if any([r1, r2, r3, r4, r5, r6, r7]):
+        if baseline["record_count"] < 30:  # thin baseline: keep only extreme deviations
+            if not any(abs(value) > 3.5 for value in (z_snf, z_fat, z_clr)):
+                rules = dict.fromkeys(rules, 0)
+
+        if any(rules.values()):
+            used = {basis for rule, found in bases.items() if rules[rule] for basis in found}
             flagged_rows.append({
                 "facility": record.facility,
                 "serial_no": getattr(record, "serial_no", None),
@@ -566,13 +801,13 @@ def apply_rules(df, baselines):
                 "z_snf": z_snf,
                 "z_clr": z_clr,
                 "z_qty": z_qty,
-                "R1_snf_drop": r1,
-                "R2_snf_spike": r2,
-                "R3_fat_drop": r3,
-                "R4_ratio_break": r4,
-                "R5_clr_spike": r5,
-                "R6_dilution": r6,
-                "R7_clr_drop": r7,
+                "R1_snf_drop": rules["R1"],
+                "R2_snf_spike": rules["R2"],
+                "R3_fat_drop": rules["R3"],
+                "R4_ratio_break": rules["R4"],
+                "R5_clr_spike": rules["R5"],
+                "R6_dilution": rules["R6"],
+                "R7_clr_drop": rules["R7"],
                 "R8_repeated_spike": 0,
                 "low_seasonal_data": low_seasonal,
                 "file_month": record.file_month,
@@ -582,6 +817,9 @@ def apply_rules(df, baselines):
                 "b_clr": baseline["clr_mean"],
                 "b_qty": baseline["qty_mean"],
                 "season": record.season,
+                "milk_class": milk_class,
+                "milk_class_source": class_source,
+                "evidence_basis": "+".join(sorted(used)),
             })
     flagged = pd.DataFrame(flagged_rows) if flagged_rows else _empty_flagged_frame()
 
@@ -620,7 +858,9 @@ def explain(row, diagnosis):
         f"Fat {row['fat_pct']:.2f}% (base {row['b_fat']:.2f}, z={row['z_fat']:+.1f}); "
         f"CLR {row['clr']:.1f} (base {row['b_clr']:.1f}, z={row['z_clr']:+.1f}); "
         f"QTY {row['qty']:.1f} (base {row['b_qty']:.1f}, z={row['z_qty']:+.1f}). "
-        f"Screening category: {diagnosis}. Confirmatory testing is required."
+        f"Screening category: {diagnosis}. "
+        f"Milk class: {row.get('milk_class', 'unknown')} ({row.get('milk_class_source', 'n/a')}); "
+        f"evidence: {row.get('evidence_basis', 'n/a')}. Confirmatory testing is required."
     )
 
 
@@ -654,7 +894,7 @@ def apply_confidence_adjustments(flagged):
     return adjusted
 
 
-def seasonal_filter(flagged, all_records):
+def seasonal_filter(flagged, all_records, config=SCREENING_CONFIG):
     if not len(flagged):
         flagged["seasonal_likely"] = 0
         flagged["pct_flagged"] = 0.0
@@ -669,8 +909,94 @@ def seasonal_filter(flagged, all_records):
     flagged = flagged.merge(counts, on=["facility", "date", "shift", "direction"], how="left")
     flagged = flagged.merge(active, on=["facility", "date", "shift"], how="left")
     flagged["pct_flagged"] = flagged["num_dir"] / flagged["total_active"] * 100
-    flagged["seasonal_likely"] = (flagged["pct_flagged"] > 30).astype(int)
+    flagged["seasonal_likely"] = (flagged["pct_flagged"] > config.shared_event_fraction * 100).astype(int)
     return flagged
+
+
+SHARED_EVENT_CATEGORIES = {
+    "FACILITY": "SHARED_EVENT_FACILITY_REVIEW",
+    "ROUTE": "SHARED_EVENT_ROUTE_REVIEW",
+}
+
+
+def build_shared_event_cases(flagged, month_df, config=SCREENING_CONFIG):
+    """Turn suppressed shared events into facility-level and route/vehicle-level review cases.
+
+    Records suppressed from the individual report (more than the configured share of
+    active societies moving the same way on one facility shift) are never discarded:
+    each event yields one FACILITY case, plus one ROUTE case per vehicle on which at
+    least `route_min_societies` societies and `route_share` of that vehicle's active
+    societies moved together. Cases describe where to investigate, not a cause.
+    """
+    columns = SHARED_EVENT_COLUMNS
+    if not len(flagged) or "seasonal_likely" not in flagged.columns:
+        return pd.DataFrame(columns=columns)
+    suppressed = flagged[flagged["seasonal_likely"] == 1]
+    if not len(suppressed):
+        return pd.DataFrame(columns=columns)
+    rows = []
+    for (facility, date, shift, direction), event in suppressed.groupby(["facility", "date", "shift", "direction"]):
+        active_slot = month_df[(month_df["facility"] == facility) & (month_df["date"] == date) & (month_df["shift"] == shift)]
+        total_active = int(active_slot["dcs"].nunique())
+        affected = int(event["dcs"].nunique())
+        category = event["diagnosis"].mode().iloc[0]
+        base = {
+            "facility": facility,
+            "file_year": int(event["file_year"].iloc[0]),
+            "file_month": int(event["file_month"].iloc[0]),
+            "screening_date": date,
+            "shift": shift,
+            "event_direction": direction,
+            "total_active": total_active,
+            "pct_flagged": float(100.0 * affected / total_active) if total_active else 0.0,
+            "serial_nos": ",".join(str(int(v)) for v in sorted(event["serial_no"].dropna().unique())),
+            "event_screening_category": category,
+        }
+        route_rows = []
+        for vehicle, on_route in event.groupby("vehicle"):
+            route_active = int(active_slot.loc[active_slot["vehicle"] == vehicle, "dcs"].nunique())
+            route_affected = int(on_route["dcs"].nunique())
+            if (
+                route_affected >= config.route_min_societies
+                and route_active
+                and route_affected / route_active >= config.route_share
+            ):
+                route_rows.append({
+                    **base, "case_scope": "ROUTE", "vehicle": vehicle,
+                    "societies_affected": route_affected, "route_active": route_active,
+                    "priority": "REVIEW",
+                    "screening_category": SHARED_EVENT_CATEGORIES["ROUTE"],
+                    "recommended_next_step": (
+                        f"Societies on vehicle {vehicle} moved together ({route_affected} of {route_active} active): "
+                        "check transport, in-transit handling, route sampling and compartment/instrument records "
+                        "before controlled resampling."
+                    ),
+                })
+        route_note = (
+            " Concentrated on vehicle(s) " + ", ".join(str(r["vehicle"]) for r in route_rows) + "."
+            if route_rows else " No single vehicle accounts for the pattern."
+        )
+        rows.append({
+            **base, "case_scope": "FACILITY", "vehicle": None,
+            "societies_affected": affected, "route_active": None,
+            "priority": "REVIEW",
+            "screening_category": SHARED_EVENT_CATEGORIES["FACILITY"],
+            "recommended_next_step": (
+                f"{affected} of {total_active} active societies moved {direction} together on this shift: "
+                "investigate facility-level causes (instrument calibration, reception/processing, feed, weather, "
+                "transport) and collect controlled resamples across societies." + route_note
+            ),
+        })
+        rows.extend(route_rows)
+    cases = pd.DataFrame(rows)
+    cases["case_id"] = cases.apply(
+        lambda r: hashlib.sha256(
+            "|".join(str(r[k]) for k in ("facility", "file_year", "file_month", "screening_date", "shift",
+                                         "event_direction", "case_scope", "vehicle")).encode("utf-8")
+        ).hexdigest()[:20],
+        axis=1,
+    )
+    return cases[columns].reset_index(drop=True)
 
 
 def build_daily_summary(flagged, all_records):
@@ -755,7 +1081,8 @@ def build_month_summaries(df, flagged, report, mode="detection"):
     return pd.DataFrame(rows)
 
 
-def build_audit_trail(df, flagged, report, mode="detection"):
+def build_audit_trail(df, flagged, report, mode="detection", shared_cases=None):
+    shared_count = int(len(shared_cases)) if shared_cases is not None else 0
     return pd.DataFrame(
         [
             {"facility": "ALL", "file_month": None, "file_year": None, "metric": "records_processed", "value": int(len(df)), "mode": mode},
@@ -763,6 +1090,7 @@ def build_audit_trail(df, flagged, report, mode="detection"):
             {"facility": "ALL", "file_month": None, "file_year": None, "metric": "initial_flags", "value": int(len(flagged)), "mode": mode},
             {"facility": "ALL", "file_month": None, "file_year": None, "metric": "seasonal_suppressed", "value": int(flagged["seasonal_likely"].sum()) if len(flagged) else 0, "mode": mode},
             {"facility": "ALL", "file_month": None, "file_year": None, "metric": "final_flags", "value": int(len(report)), "mode": mode},
+            {"facility": "ALL", "file_month": None, "file_year": None, "metric": "shared_event_cases", "value": shared_count, "mode": mode},
         ]
     )
 
@@ -828,7 +1156,13 @@ def build_analysis_bundle(
     severity,
     source_name="",
     mode="detection",
+    shared_cases=None,
+    milk_classes=None,
+    config=SCREENING_CONFIG,
+    screened_societies=0,
 ):
+    shared_cases = shared_cases if shared_cases is not None else pd.DataFrame(columns=SHARED_EVENT_COLUMNS)
+    shared_rows = shared_cases.to_dict("records") if len(shared_cases) else []
     facilities = sorted(month_df["facility"].dropna().unique().tolist())
     facility = facilities[0] if len(facilities) == 1 else "ALL"
     file_year = int(month_df["file_year"].iloc[0])
@@ -836,25 +1170,49 @@ def build_analysis_bundle(
     sections = {}
     diagnosis_counts = report["diagnosis"].value_counts().to_dict() if len(report) else {}
     severity_rows = severity.to_dict("records") if len(severity) else []
-    recurring_patterns = build_recurring_signal_indicators(report)
+    recurring_patterns = build_recurring_signal_indicators(report, records=month_df, config=config)
     watchlist = build_calibration_watchlist(month_stats)
     baseline_snapshot = baselines[["facility", "dcs", "society_name", "season", "record_count", "prior_month_count", "same_season_prior_month_count", "eligible"]].to_dict("records") if len(baselines) else []
+    if mode != "detection":
+        summary_text = (
+            f"Calibration report for {facility} {file_year}-{file_month:02d}; "
+            "history is not yet sufficient for record-level screening."
+        )
+    elif len(report):
+        summary_text = f"Prioritized {len(report)} records for review for {facility} {file_year}-{file_month:02d}."
+    else:
+        summary_text = (
+            f"No screening records this period for {facility} {file_year}-{file_month:02d}: "
+            f"{screened_societies} societies were screened against eligible baselines and none produced a "
+            "reportable signal."
+        )
+    if mode == "detection" and shared_rows:
+        events = len({(r["facility"], r["screening_date"], r["shift"], r["event_direction"]) for r in shared_rows})
+        summary_text += (
+            f" {events} shared event(s) were routed to {len(shared_rows)} facility/route review case(s) "
+            "instead of the individual report."
+        )
     sections["executive_summary"] = {
         "title": "Executive Summary",
         "mode": mode,
-        "summary": (
-            f"Calibration report for {facility} {file_year}-{file_month:02d}; history is not yet sufficient for record-level screening."
-            if mode != "detection"
-            else f"Prioritized {len(report)} records for review for {facility} {file_year}-{file_month:02d}."
-        ),
+        "summary": summary_text,
         "top_findings": severity_rows[:8] if len(severity_rows) else watchlist[:8],
     }
     sections["audit_trail"] = {
         "title": "Audit Trail",
         "initial_flags": int(len(flagged)),
         "seasonal_suppressed": int(flagged["seasonal_likely"].sum()) if len(flagged) else 0,
+        "shared_event_cases": int(len(shared_rows)),
         "final_flags": int(len(report)),
         "mode": mode,
+    }
+    sections["shared_event_review"] = {
+        "title": "Shared Events Routed to Facility / Route Review",
+        "interpretation": (
+            "Records suppressed from the individual report because many societies moved together on one shift. "
+            "Each event is a facility-level review case, plus a route case where a vehicle's societies moved together."
+        ),
+        "rows": shared_rows,
     }
     sections["facility_overview"] = {
         "title": "Facility Overview",
@@ -905,14 +1263,29 @@ def build_analysis_bundle(
     sections["methodology"] = {
         "title": "Methodology Summary",
         "rules": [
-            {"id": "R1", "trigger": "z_snf < -2.0 and SNF < 8.0"},
-            {"id": "R2", "trigger": "z_snf > 2.0 and SNF > 9.2"},
-            {"id": "R3", "trigger": "z_fat < -2.5 and Fat < baseline - 2.0"},
-            {"id": "R4", "trigger": "z_snf > 1.5 and z_fat < -0.5 and SNF > 9.0"},
-            {"id": "R5", "trigger": "z_clr > 2.0 and CLR >= 29"},
+            {"id": "R1", "trigger": "z_snf < -2.0 and SNF at least snf_drop below the society baseline mean"},
+            {"id": "R2", "trigger": "z_snf > 2.0 and SNF at least snf_rise above the society baseline mean"},
+            {"id": "R3", "trigger": "z_fat < -2.5 and Fat at least fat_drop below the society baseline mean"},
+            {"id": "R4", "trigger": "z_snf > 1.5 and z_fat < -0.5 and SNF at least snf_rise above baseline mean"},
+            {"id": "R5", "trigger": "z_clr > 2.0 and CLR at least clr_rise above the society baseline mean"},
             {"id": "R6", "trigger": "z_qty > 2.0 and (z_fat < -1.5 or z_snf < -1.5)"},
-            {"id": "R7", "trigger": "z_clr < -2.0 and CLR < 25"},
+            {"id": "R7", "trigger": "z_clr < -2.0 and CLR at least clr_drop below the society baseline mean"},
         ],
+        "evidence_control": (
+            f"A rule must also have |z| >= {config.single_record_z} on a metric it uses, or that metric's within-month "
+            f"CUSUM (k={config.cusum_k}, h={config.cusum_h}) in alarm."
+        ),
+        "guardrails_by_milk_class": {name: dataclasses.asdict(g) for name, g in config.guardrails.items()},
+        "config": {
+            "single_record_z": config.single_record_z,
+            "use_cusum": config.use_cusum,
+            "cusum_k": config.cusum_k,
+            "cusum_h": config.cusum_h,
+            "expected_false_alarm_rate": config.expected_false_alarm_rate,
+            "recurring_alpha": config.recurring_alpha,
+            "shared_event_fraction": config.shared_event_fraction,
+            "route_share": config.route_share,
+        },
         "disabled_rules": [{"id": "R8", "reason": "Fixed exceedance count is not exposure-aware and has an unacceptably high null probability."}],
         "intended_use": SCREENING_DISCLAIMER,
         "baseline_policy": {
@@ -959,6 +1332,11 @@ def build_analysis_bundle(
         "daily_summary": daily.to_dict("records") if len(daily) else [],
         "severity": severity_rows,
         "recurring_signal_indicators": recurring_patterns,
+        "shared_event_cases": shared_rows,
+        "milk_classes": [
+            {"facility": key[0], "dcs": key[1], "milk_class": value[0], "source": value[1]}
+            for key, value in sorted((milk_classes or {}).items(), key=lambda kv: (str(kv[0][0]), kv[0][1]))
+        ],
         "sections": sections,
         "retrieval": {
             "summary_text": sections["executive_summary"]["summary"],
@@ -973,8 +1351,29 @@ def build_analysis_bundle(
     return _jsonable(bundle)
 
 
-def build_recurring_signal_indicators(report, minimum_signals=2):
-    """Summarize repeated signals within a processed period without cause attribution."""
+def binomial_tail(k, n, p):
+    """P(X >= k) for X ~ Binomial(n, p)."""
+    if k <= 0:
+        return 1.0
+    if k > n:
+        return 0.0
+    if p <= 0:
+        return 0.0
+    if p >= 1:
+        return 1.0
+    lower = sum(math.comb(n, i) * p**i * (1 - p) ** (n - i) for i in range(k))
+    return max(0.0, 1.0 - lower)
+
+
+def build_recurring_signal_indicators(report, minimum_signals=None, records=None, config=SCREENING_CONFIG):
+    """Summarize repeated signals within a processed period without cause attribution.
+
+    When `records` (the period's collection records) is given, a society/category group
+    is reported only if its signal count is improbable under chance: a one-sided binomial
+    test against the expected per-record false-alarm rate, at config.recurring_alpha.
+    Without `records` only the minimum count applies (legacy behaviour).
+    """
+    minimum_signals = config.recurring_min_signals if minimum_signals is None else minimum_signals
     if report.empty:
         return []
     grouped = (
@@ -994,6 +1393,15 @@ def build_recurring_signal_indicators(report, minimum_signals=2):
         .reset_index()
     )
     repeated = grouped[grouped["screening_signal_count"] >= minimum_signals].copy()
+    if records is not None and len(repeated):
+        counts = records.groupby(["facility", "dcs"]).size().rename("records_in_period").reset_index()
+        repeated = repeated.merge(counts, on=["facility", "dcs"], how="left")
+        repeated["records_in_period"] = repeated["records_in_period"].fillna(repeated["screening_signal_count"]).astype(int)
+        repeated["chance_probability"] = [
+            binomial_tail(int(k), int(n), config.expected_false_alarm_rate)
+            for k, n in zip(repeated["screening_signal_count"], repeated["records_in_period"])
+        ]
+        repeated = repeated[repeated["chance_probability"] < config.recurring_alpha].copy()
     if repeated.empty:
         return []
     repeated["indicator"] = "RECURRING_SCREENING_PATTERN"
@@ -1003,13 +1411,19 @@ def build_recurring_signal_indicators(report, minimum_signals=2):
     return repeated.sort_values(["screening_signal_count", "facility", "dcs"], ascending=[False, True, True]).to_dict("records")
 
 
-def analyze_month(month_df, historical_month_stats=None, source_name=""):
+def analyze_month(month_df, historical_month_stats=None, source_name="", milk_classes=None, config=SCREENING_CONFIG):
+    """Screen one reporting month.
+
+    `milk_classes` optionally maps dcs (or (facility, dcs)) to cow/mixed/buffalo; a
+    `milk_class` column on month_df works too. Unsupplied classes are inferred from
+    each society's baseline fat and CLR.
+    """
     historical_month_stats = historical_month_stats if historical_month_stats is not None else pd.DataFrame()
     month_stats = compute_society_month_stats(month_df, source_name=source_name)
     baselines = build_baselines_from_month_stats(historical_month_stats, month_df["file_year"].iloc[0], month_df["file_month"].iloc[0])
-    flagged = apply_rules(month_df, baselines)
+    flagged = apply_rules(month_df, baselines, milk_classes=milk_classes, config=config)
     if len(flagged):
-        flagged = seasonal_filter(flagged, month_df)
+        flagged = seasonal_filter(flagged, month_df, config=config)
         diagnoses = flagged.apply(diagnose, axis=1, result_type="expand")
         diagnoses.columns = ["diagnosis", "confidence", "case"]
         flagged = pd.concat([flagged, diagnoses], axis=1)
@@ -1018,18 +1432,28 @@ def analyze_month(month_df, historical_month_stats=None, source_name=""):
     else:
         flagged = _empty_flagged_frame()
     report = flagged[flagged["seasonal_likely"] == 0].copy() if len(flagged) else flagged.copy()
+    shared_cases = build_shared_event_cases(flagged, month_df, config=config)
     daily = build_daily_summary(flagged, month_df)
     severity = build_severity(report)
-    mode = "detection" if len(report) else "seed_only"
-    bundle = build_analysis_bundle(month_df, month_stats, historical_month_stats, baselines, flagged, report, daily, severity, source_name=source_name, mode=mode)
+    # Mode reflects baseline eligibility, not whether anything was flagged.
+    screenable = has_screenable_baseline(month_df, baselines)
+    mode = "detection" if screenable else "seed_only"
+    classes = resolve_milk_classes(month_df, baselines, milk_classes, config) if screenable else {}
+    bundle = build_analysis_bundle(
+        month_df, month_stats, historical_month_stats, baselines, flagged, report, daily, severity,
+        source_name=source_name, mode=mode, shared_cases=shared_cases, milk_classes=classes, config=config,
+        screened_societies=len(classes),
+    )
     month_summaries = build_month_summaries(month_df, flagged, report, mode=mode)
-    audit_trail = build_audit_trail(month_df, flagged, report, mode=mode)
+    month_summaries["shared_event_cases"] = int(len(shared_cases))
+    audit_trail = build_audit_trail(month_df, flagged, report, mode=mode, shared_cases=shared_cases)
     return {
         "month_df": month_df,
         "month_stats": month_stats,
         "baselines": baselines,
         "flagged": flagged,
         "report": report,
+        "shared_event_cases": shared_cases,
         "daily_summary": daily,
         "severity": severity,
         "month_summaries": month_summaries,
@@ -1073,8 +1497,13 @@ def _merge_derived_rows(existing, new, keys, preserve_existing=False):
     return combined.drop_duplicates(subset=available_keys, keep="last").reset_index(drop=True)
 
 
-def _review_case_rows(report):
-    """Create neutral, stable review cases; screening results never imply cause."""
+def _review_case_rows(report, shared_cases=None):
+    """Create neutral, stable review cases; screening results never imply cause.
+
+    Society cases come from the individual report. Shared-event cases (FACILITY and ROUTE
+    scope) come from events suppressed out of that report so coordinated patterns still
+    reach a reviewer.
+    """
     rows = []
     for _, row in report.iterrows():
         identity = "|".join(
@@ -1097,8 +1526,37 @@ def _review_case_rows(report):
                 "recommended_next_step": "Review source integrity and collect a controlled resample before confirmation.",
                 "disposition": None,
                 "confirmation_reference": None,
+                "case_scope": "SOCIETY",
+                "vehicle": row.get("vehicle"),
+                "societies_affected": 1,
+                "pct_flagged": None,
             }
         )
+    if shared_cases is not None and len(shared_cases):
+        for _, row in shared_cases.iterrows():
+            scope_label = "facility-wide" if row["case_scope"] == "FACILITY" else f"vehicle {row['vehicle']}"
+            rows.append(
+                {
+                    "case_id": row["case_id"],
+                    "facility": row["facility"],
+                    "dcs": None,
+                    "society_name": f"({scope_label}: {int(row['societies_affected'])} societies)",
+                    "file_year": row["file_year"],
+                    "file_month": row["file_month"],
+                    "screening_date": row["screening_date"],
+                    "shift": row["shift"],
+                    "screening_category": row["screening_category"],
+                    "priority": row["priority"],
+                    "status": "OPEN",
+                    "recommended_next_step": row["recommended_next_step"],
+                    "disposition": None,
+                    "confirmation_reference": None,
+                    "case_scope": row["case_scope"],
+                    "vehicle": row["vehicle"],
+                    "societies_affected": int(row["societies_affected"]),
+                    "pct_flagged": float(row["pct_flagged"]),
+                }
+            )
     return pd.DataFrame(rows, columns=REVIEW_CASE_COLUMNS).drop_duplicates(subset=["case_id"]).reset_index(drop=True)
 
 
@@ -1192,6 +1650,7 @@ def run_pipeline(source_dir=SRC, db_path=DB, output_dir=ROOT):
             "severity",
             "month_summaries",
             "audit_trail",
+            "shared_event_cases",
         ]
     }
     bundle_rows = [
@@ -1222,7 +1681,7 @@ def run_pipeline(source_dir=SRC, db_path=DB, output_dir=ROOT):
         pd.DataFrame(bundle_rows),
         ["facility", "file_year", "file_month"],
     )
-    new_cases = _review_case_rows(aggregated["report"])
+    new_cases = _review_case_rows(aggregated["report"], aggregated["shared_event_cases"])
     persisted["review_cases"] = _merge_derived_rows(
         existing["review_cases"], new_cases, ["case_id"], preserve_existing=True
     )
