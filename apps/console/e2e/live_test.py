@@ -21,7 +21,8 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable
 
-from playwright.sync_api import Browser, BrowserContext, Page, TimeoutError as PWTimeout, sync_playwright
+from playwright.sync_api import Browser, BrowserContext, Page, sync_playwright
+from playwright.sync_api import TimeoutError as PWTimeout
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from e2e_selectors import SEL  # noqa: E402
@@ -234,8 +235,7 @@ def step_3_case_actions(page: Page) -> None:
         click(page, action_sel)
         wait(page, "confirm_dialog")
         if resolution:
-            loc(page, "resolution_select").select_option(resolution)
-            note_fallback(page, "resolution_select")
+            pick(page, "resolution_select", resolution)
         click(page, "confirm_action")
         loc(page, "confirm_dialog").wait_for(state="hidden", timeout=LONG)
         poll(lambda: status() == expect, 15, f"API status is {expect}")
@@ -277,6 +277,19 @@ def step_4_screening_run(page: Page) -> None:
     shot(page, "04-runs", STATE["tag"])
 
 
+def pick(page: Page, key: str, value: str) -> None:
+    """Choose an option in a BoardUI select. A zero-delay click does not open the trigger."""
+    trigger = loc(page, key)
+    trigger.click(delay=80)
+    testid = SEL[key].testid
+    option = page.get_by_test_id(f"{testid}-option-{value}")
+    if option.count():
+        option.first.click()
+    else:
+        page.get_by_role("option", name=re.compile(value.replace("_", "[ _-]"), re.I)).first.click()
+    note_fallback(page, key)
+
+
 def step_5_lab_scan(page: Page) -> None:
     Session.as_(page, "lab")
     sid = FIX["sample_id"]
@@ -303,6 +316,10 @@ def step_5_lab_scan(page: Page) -> None:
         confirmed += 1
     STATE["fields_confirmed"] = confirmed
     shot(page, "05-lab-scan", STATE["tag"])
+    # The printout gives no outcome, so the person chooses one for each row.
+    for i in range(page.get_by_test_id("lab-outcome").count()):
+        page.get_by_test_id("lab-outcome").nth(i).click(delay=80)
+        page.get_by_test_id("lab-outcome-option-within_limits").first.click()
     click(page, "lab_save")
     saved = poll(lambda: api("lab", f"/v1/lab-results?sample_id={sid}")[1] or None, 20,
                  f"the API has a lab result for sample {sid}")
@@ -342,8 +359,7 @@ def step_7_report(page: Page) -> None:
     click(page, "case_summary", timeout=LONG)
     page.wait_for_url(re.compile(r"/reports"), timeout=SHORT)
     if has(page, "report_provider", 1000):
-        el = loc(page, "report_provider")
-        el.select_option("template")
+        pick(page, "report_provider", "template")
     click(page, "report_generate")
     wait(page, "report_output", timeout=LONG)
     audit = poll(lambda: [a for a in api_ok("union_qa", "/v1/audit?entity_type=report")

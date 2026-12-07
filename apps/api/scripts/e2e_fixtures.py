@@ -24,6 +24,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "apps" / "api"))
 
 import numpy as np  # noqa: E402
+
 from synthetic_data import generate_synthetic_workbooks  # noqa: E402
 from vision.synth.documents import make_lab_result  # noqa: E402
 

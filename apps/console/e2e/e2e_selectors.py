@@ -35,7 +35,7 @@ def _kpi(label: str) -> Callable[[Page], Locator]:
     return lambda p: p.get_by_text(label, exact=True).locator("xpath=..")
 
 
-I = re.IGNORECASE
+IGNORE_CASE = re.IGNORECASE
 
 SEL: dict[str, Sel] = {
     # sign-in and sign-out
@@ -48,11 +48,11 @@ SEL: dict[str, Sel] = {
     "demo_banner": Sel("demo-banner"),
     # navigation (the test opens a screen with its nav link)
     "nav_overview": Sel("nav-overview", _link("Overview")),
-    "nav_cases": Sel("nav-cases", _link(re.compile(r"^Cases", I))),
-    "nav_runs": Sel("nav-runs", _link(re.compile(r"screening runs", I)), "screen not in the console yet"),
-    "nav_lab": Sel("nav-lab", _link(re.compile(r"^Lab", I))),
+    "nav_cases": Sel("nav-cases", _link(re.compile(r"^Cases", IGNORE_CASE))),
+    "nav_runs": Sel("nav-runs", _link(re.compile(r"screening runs", IGNORE_CASE)), "screen not in the console yet"),
+    "nav_lab": Sel("nav-lab", _link(re.compile(r"^Lab", IGNORE_CASE))),
     "nav_reports": Sel("nav-reports", _link("Reports")),
-    "nav_devices": Sel("nav-devices", _link(re.compile(r"^Devices", I))),
+    "nav_devices": Sel("nav-devices", _link(re.compile(r"^Devices", IGNORE_CASE))),
     # overview numbers; each element holds the number as its text
     "overview_total": Sel("overview-total-cases", _kpi("Cases in period")),
     "overview_active": Sel("overview-active-cases", None, "no fallback: the card shows it as a sub label"),
@@ -73,16 +73,16 @@ SEL: dict[str, Sel] = {
     "resolution_select": Sel("resolution-select", lambda p: p.locator("select#resolution")),
     # screening runs
     "run_upload_input": Sel("run-upload-input", lambda p: p.locator("input[type=file]")),
-    "run_upload_submit": Sel("run-upload-submit", _btn(re.compile(r"^(upload|start|screen)", I))),
+    "run_upload_submit": Sel("run-upload-submit", _btn(re.compile(r"^(upload|start|screen)", IGNORE_CASE))),
     "run_status": Sel("run-status", None, "text of the run state: queued, running, done or failed"),
     "run_results": Sel("run-results", None, "container of the finished run"),
     "run_review_row": Sel("run-review-row", None, "one row for each review case of the run"),
     # lab
-    "lab_scan_button": Sel("lab-scan-button", _btn(re.compile(r"scan", I))),
+    "lab_scan_button": Sel("lab-scan-button", _btn(re.compile(r"scan", IGNORE_CASE))),
     "lab_scan_input": Sel("lab-scan-input", lambda p: p.locator("input[type=file]")),
     "lab_extraction": Sel("lab-extraction", None, "container of the proposed fields"),
-    "field_confirm": Sel("field-confirm", _btn(re.compile(r"^confirm", I)), "one button for each flagged field"),
-    "lab_save": Sel("lab-save", _btn(re.compile(r"^(save|record)", I))),
+    "field_confirm": Sel("field-confirm", _btn(re.compile(r"^confirm", IGNORE_CASE)), "one button for each flagged field"),
+    "lab_save": Sel("lab-save", _btn(re.compile(r"^(save|record)", IGNORE_CASE))),
     # devices
     "device_verify": Sel("device-verify", _btn("Verify", exact=True), "one button for each device"),
     "chain_result": Sel("chain-result", lambda p: p.get_by_text(re.compile(r"^(Intact|Failed|Chain is intact|Chain check failed)$")),
