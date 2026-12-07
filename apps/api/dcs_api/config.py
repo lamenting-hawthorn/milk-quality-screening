@@ -42,3 +42,8 @@ class Settings:
     # Society-level engine uploads (POST /v1/screening-runs): monthly collection workbooks, .xlsx only.
     max_workbook_bytes: int = field(default_factory=lambda: int(os.getenv("DCS_MAX_WORKBOOK_BYTES", str(10 * 1024 * 1024))))
     max_workbook_unpacked_bytes: int = 120 * 1024 * 1024  # zip-bomb guard for the unpacked size
+    max_workbook_rows: int = field(default_factory=lambda: int(os.getenv("DCS_MAX_WORKBOOK_ROWS", "200000")))
+    max_workbook_zip_entries: int = 2000  # zip-bomb guard: a real .xlsx has tens of entries
+    # A run that is still queued or running after this time is stale. It does not block new uploads (a worker that
+    # died or hung without a final write would otherwise block its union for ever).
+    run_stale_after_s: float = field(default_factory=lambda: float(os.getenv("DCS_RUN_STALE_AFTER_S", str(30 * 60))))

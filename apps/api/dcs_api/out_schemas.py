@@ -6,7 +6,9 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from .schemas import _uuid
 
 Role = Literal["device", "dcs_secretary", "union_qa", "lab"]
 AlertStatus = Literal["open", "acknowledged", "retest_pending", "lab_pending", "resolved"]
@@ -311,16 +313,21 @@ class DevicesOut(BaseModel):
 
 # ---------------------------------------------------------------- reference readings and GET /v1/drift
 class ReferenceReadingIn(BaseModel):
-    id: str | None = None
+    id: str | None = Field(default=None, max_length=36)
     society_code: str = Field(min_length=1, max_length=32)
     farmer_code: str = Field(min_length=1, max_length=32)
     day: date
     shift: Literal["AM", "PM"]
     source: Literal["lab", "plant"] = "lab"
-    ref_fat_pct: float | None = Field(default=None, ge=0, le=15)
-    ref_snf_pct: float | None = Field(default=None, ge=0, le=15)
+    ref_fat_pct: float | None = Field(default=None, ge=0, le=15, allow_inf_nan=False)
+    ref_snf_pct: float | None = Field(default=None, ge=0, le=15, allow_inf_nan=False)
     lab_ref: str | None = Field(default=None, max_length=80)
     note: str | None = Field(default=None, max_length=1000)
+
+    @field_validator("id")
+    @classmethod
+    def _id(cls, v: str | None) -> str | None:
+        return None if v is None else _uuid(v)
 
 
 class ReferenceReadingOut(BaseModel):

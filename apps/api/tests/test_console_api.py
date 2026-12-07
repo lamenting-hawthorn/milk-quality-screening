@@ -196,6 +196,34 @@ def test_drift_detects_a_planted_offset_and_is_tenant_scoped(world):
     assert get(world, "/v1/drift", "qa2", society_id=world.ids["s1"]).status_code == 404
 
 
+def test_reference_reading_rejects_a_bad_id_and_non_finite_numbers(world):
+    post_batch(world, "sec1", [rec(0)])
+    body = {"society_code": "S1", "farmer_code": "001", "day": "2026-11-02", "shift": "AM", "ref_fat_pct": 4.1}
+    url, headers = "/v1/reference-readings", world.h("lab1")
+    for bad_id in ("not-a-uuid", "x" * 5000, ""):
+        assert world.client.post(url, headers=headers, json={**body, "id": bad_id}).status_code == 422
+    for literal in ("NaN", "Infinity", "-Infinity"):
+        raw = '{"society_code":"S1","farmer_code":"001","day":"2026-11-02","shift":"AM","ref_fat_pct":%s}' % literal
+        r = world.client.post(url, headers={**headers, "content-type": "application/json"}, content=raw)
+        assert r.status_code == 422, literal
+    ok = world.client.post(url, headers=headers, json={**body, "id": str(uuid.uuid4()).upper()})
+    assert ok.status_code == 201 and ok.json()["id"] == ok.json()["id"].lower()
+
+
+def test_drift_uses_one_reference_source_and_defaults_to_lab(world):
+    seed_pairs(world)  # 30 lab readings that show the offset
+    post_batch(world, "sec1", [rec(40, minutes=40 * 1440)])
+    plant = {"society_code": "S1", "farmer_code": "001", "shift": "AM", "source": "plant", "ref_fat_pct": 9.0}
+    day = datetime.fromordinal(datetime(2026, 11, 2, tzinfo=timezone.utc).toordinal() + 40).date().isoformat()
+    assert world.client.post("/v1/reference-readings", headers=world.h("lab1"), json={**plant, "day": day}).status_code == 201
+    default = get(world, "/v1/drift", "lab1", days=90, as_of="2026-12-31").json()
+    assert default["pairs_total"] == 30
+    assert get(world, "/v1/drift", "lab1", days=90, as_of="2026-12-31", source="lab").json()["pairs_total"] == 30
+    only_plant = get(world, "/v1/drift", "lab1", days=90, as_of="2026-12-31", source="plant").json()
+    assert only_plant["pairs_total"] == 1
+    assert get(world, "/v1/drift", "lab1", source="other").status_code == 422
+
+
 def test_drift_without_reference_readings_is_empty(world):
     post_batch(world, "sec1", [rec(0)])
     assert get(world, "/v1/drift", "qa1").json()["units"] == []
@@ -339,6 +367,108 @@ def test_screening_run_shows_a_route_cluster_with_highlighted_societies(world):
     row = next(r for r in detail["routes"] if r["vehicle"] == "SYN-01")
     assert row["clustered"] is True and {c["dcs"] for c in row["societies"] if c["clustered"]} == {"101", "102", "103"}
     assert all(not r["clustered"] for r in detail["routes"] if r["vehicle"] != "SYN-01")
+
+
+def test_a_failure_at_the_final_commit_leaves_the_run_failed_and_frees_the_union(world, workbooks):
+    from dcs_api import run_service
+    from sqlalchemy import event
+
+    def refuse_done(session):  # a database error at the last commit: the row would turn `done`
+        if any(isinstance(o, ScreeningRun) and o.status == "done" for o in session.identity_map.values()):
+            raise RuntimeError("disk full")
+
+    event.listen(Session, "before_commit", refuse_done)
+    try:
+        first = upload(world, "qa1", workbooks["January"])  # the background task runs before the call returns
+    finally:
+        event.remove(Session, "before_commit", refuse_done)
+    assert first.status_code == 202
+    run = get(world, f"/v1/screening-runs/{first.json()['id']}", "qa1").json()
+    assert run["status"] == "failed" and "could not be saved" in run["error"] and run["finished_at"]
+    assert run_service.STALE_RUN_ERROR not in run["error"]
+    again = upload(world, "qa1", workbooks["January"])  # the failed run does not block the union or the month
+    assert again.status_code == 202
+    assert get(world, f"/v1/screening-runs/{again.json()['id']}", "qa1").json()["status"] == "done"
+
+
+def test_a_stale_active_run_does_not_block_a_new_upload(world, workbooks):
+    from datetime import timedelta
+
+    from dcs_api.models import utcnow
+    with Session(world.app.state.engine) as db:
+        for status, age in (("running", timedelta(minutes=45)), ("queued", timedelta(minutes=31))):
+            db.add(ScreeningRun(union_id=world.ids["u1"], status=status, filename="f.xlsx", facility="F", file_year=2026,
+                                file_month=1, size_bytes=1, file_sha256="0" * 64, created_by_key="k",
+                                created_at=utcnow() - age))
+        db.commit()
+    assert upload(world, "qa1", workbooks["January"]).status_code == 202
+    runs = get(world, "/v1/screening-runs", "qa1").json()["runs"]
+    stale = [r for r in runs if r["filename"] == "f.xlsx"]
+    assert len(stale) == 2 and all(r["status"] == "failed" and "in time" in r["error"] for r in stale)
+
+
+def test_a_fresh_active_run_still_blocks_a_new_upload(world, workbooks):
+    from datetime import timedelta
+
+    from dcs_api.models import utcnow
+    with Session(world.app.state.engine) as db:
+        db.add(ScreeningRun(union_id=world.ids["u1"], status="running", filename="f.xlsx", facility="F", file_year=2026,
+                            file_month=1, size_bytes=1, file_sha256="0" * 64, created_by_key="k",
+                            created_at=utcnow() - timedelta(minutes=5)))
+        db.commit()
+    assert upload(world, "qa1", workbooks["January"]).status_code == 409
+
+
+def test_upload_limits_for_request_size_rows_and_zip_entries(world, workbooks):
+    import re
+    import zipfile
+    settings = world.app.state.settings
+    data = workbooks["January"].read_bytes()
+    name = workbooks["January"].name
+    headers = world.h("qa1")
+    settings.max_workbook_bytes = 1000  # Content-Length above the limit plus 64 KiB: refused before the body is read
+    big = world.client.post("/v1/screening-runs", headers=headers, files={"file": (name, b"x" * 70_000)})
+    assert big.status_code == 413 and "request" in big.json()["detail"]
+    settings.max_workbook_bytes = 10 * 1024 * 1024
+    settings.max_workbook_rows = 100  # the January sheet has 310 rows
+    rows = upload(world, "qa1", name=name, data=data)
+    assert rows.status_code == 422 and "100 rows" in rows.json()["detail"]
+    settings.max_workbook_rows = 200000
+    settings.max_workbook_zip_entries = 3
+    assert upload(world, "qa1", name=name, data=data).status_code == 413
+    settings.max_workbook_zip_entries = 2000
+    buf = io.BytesIO()  # a workbook that hides its size: the real row count is checked after the read
+    with zipfile.ZipFile(io.BytesIO(data)) as src, zipfile.ZipFile(buf, "w") as dst:
+        for item in src.infolist():
+            content = src.read(item.filename)
+            if item.filename == "xl/worksheets/sheet1.xml":
+                content = re.sub(rb'<dimension ref="[^"]*"\s*/>', b'<dimension ref="A1:K1"/>', content)
+            dst.writestr(item, content)
+    settings.max_workbook_rows = 100
+    hidden = upload(world, "qa1", name=name, data=buf.getvalue())
+    assert hidden.status_code == 202
+    run = get(world, f"/v1/screening-runs/{hidden.json()['id']}", "qa1").json()
+    assert run["status"] == "failed" and "100 rows" in run["error"]
+
+
+def test_dcs_key_ignores_prefix_and_leading_zeros_and_skips_shared_keys():
+    from dcs_api.run_service import dcs_key, society_links
+    assert dcs_key("DCS-001") == dcs_key("1") == dcs_key("001") == "1"
+    assert dcs_key("0") == "0" and dcs_key("S") == "" and dcs_key(None) == ""
+    assert society_links([("DCS-001", "a"), ("DCS-002", "b")]) == {"1": "a", "2": "b"}
+    assert society_links([("DCS-001", "a"), ("1", "b"), ("X", "c")]) == {}  # two societies share the key: no link
+
+
+def test_screening_run_links_cases_to_a_society_with_a_prefixed_code(world, workbooks):
+    with Session(world.app.state.engine) as db:
+        db.get(Society, world.ids["s1"]).code = "DCS-101"
+        db.commit()
+    for month in ("January", "February", "March"):
+        assert upload(world, "qa1", workbooks[month]).status_code == 202
+    detail = get(world, f"/v1/screening-runs/{upload(world, 'qa1', workbooks['April']).json()['id']}", "qa1").json()
+    assert detail["review_cases"][0]["dcs"] == "101" and detail["review_cases"][0]["society_id"] == world.ids["s1"]
+    row = next(r for r in get(world, "/v1/societies", "qa1", as_of="2026-12-01").json()["societies"] if r["code"] == "DCS-101")
+    assert row["milk_class_source"] in ("inferred", "supplied")
 
 
 # ---------------------------------------------------------------- seed (used by the live end-to-end run)

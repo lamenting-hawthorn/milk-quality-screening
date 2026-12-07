@@ -12,13 +12,16 @@ import logging
 import re
 import threading
 import zipfile
-from datetime import date, datetime
+from collections.abc import Iterable
+from datetime import date, datetime, timedelta
 from pathlib import Path
+from typing import TypeVar
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from .config import Settings
 from .models import Alert, ScreeningRun, Society, utcnow
 from .out_schemas import (
     CommonModeShift,
@@ -33,32 +36,31 @@ from .out_schemas import (
 from .repo_import import RepoModuleUnavailable, import_repo_module
 
 log = logging.getLogger("dcs_api.runs")
+T = TypeVar("T")
 _ENGINE_LOCK = threading.Lock()  # the engine is CPU heavy: one run at a time on this process
+# The busy check and the insert of a new run must not interleave. The lock works for one process only (see apps/README.md).
+ADMISSION_LOCK = threading.Lock()
+SHEET_HEAD_BYTES = 8192  # enough to read the <dimension> element at the start of a worksheet
+DIMENSION_RE = re.compile(rb'<dimension\s+ref="[A-Za-z]*\d*:?[A-Za-z]*(\d+)"')
+STALE_RUN_ERROR = "The run did not finish in time"
 MAX_REJECTED_STORED = 500
 FACILITY_RE = re.compile(r"^[A-Za-z0-9_.\-]{1,40}$")
 ACTIVE_STATUSES = ("open", "acknowledged", "retest_pending", "lab_pending")
 
 
 # ---------------------------------------------------------------- request-path checks
-def check_upload(filename: str | None, data: bytes, max_bytes: int, max_unpacked: int) -> tuple[str, str, int, int]:
+def check_upload(filename: str | None, data: bytes, settings: Settings) -> tuple[str, str, int, int]:
     """Return (safe_name, facility, year, month) or raise HTTPException. Nothing is parsed with pandas here."""
     if not filename:
         raise HTTPException(422, "A file name is required")
     safe = Path(filename.replace("\\", "/")).name[:200]
     if not safe.lower().endswith(".xlsx"):
         raise HTTPException(415, "The workbook must be an .xlsx file")
-    if len(data) > max_bytes:
-        raise HTTPException(413, f"The workbook is larger than {max_bytes // (1024 * 1024)} MiB")
+    if len(data) > settings.max_workbook_bytes:
+        raise HTTPException(413, f"The workbook is larger than {settings.max_workbook_bytes // (1024 * 1024)} MiB")
     if not data.startswith(b"PK\x03\x04"):
         raise HTTPException(415, "The file is not an .xlsx workbook")
-    try:
-        with zipfile.ZipFile(io.BytesIO(data)) as zf:
-            if sum(i.file_size for i in zf.infolist()) > max_unpacked:
-                raise HTTPException(413, "The workbook is too large when unpacked")
-            if "xl/workbook.xml" not in zf.namelist():
-                raise HTTPException(415, "The file is not an .xlsx workbook")
-    except zipfile.BadZipFile:
-        raise HTTPException(415, "The file is not an .xlsx workbook") from None
+    _check_archive(data, settings)
     try:
         pipeline = import_repo_module("pipeline")
     except RepoModuleUnavailable:
@@ -71,6 +73,34 @@ def check_upload(filename: str | None, data: bytes, max_bytes: int, max_unpacked
     if not FACILITY_RE.match(facility):
         raise HTTPException(422, "The first word of the file name must be a facility name (letters, digits, - _ .)")
     return safe, facility, year, month
+
+
+def _check_archive(data: bytes, settings: Settings) -> None:
+    """Zip checks that read only the directory of the archive and the head of each worksheet."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            entries = zf.infolist()
+            if len(entries) > settings.max_workbook_zip_entries:
+                raise HTTPException(413, f"The workbook has more than {settings.max_workbook_zip_entries} files inside")
+            if sum(i.file_size for i in entries) > settings.max_workbook_unpacked_bytes:
+                raise HTTPException(413, "The workbook is too large when unpacked")
+            names = {i.filename for i in entries}
+            if "xl/workbook.xml" not in names:
+                raise HTTPException(415, "The file is not an .xlsx workbook")
+            for name in sorted(n for n in names if n.startswith("xl/worksheets/") and n.endswith(".xml")):
+                with zf.open(name) as sheet:
+                    rows = declared_rows(sheet.read(SHEET_HEAD_BYTES))
+                if rows is not None and rows > settings.max_workbook_rows:
+                    raise HTTPException(422, f"The workbook has more than {settings.max_workbook_rows} rows")
+    except zipfile.BadZipFile:
+        raise HTTPException(415, "The file is not an .xlsx workbook") from None
+
+
+def declared_rows(sheet_head: bytes) -> int | None:
+    """The last row that a worksheet declares in its <dimension> element, or None if it declares none.
+    The value comes from the file, so `_analyse` checks the real row count again after the read."""
+    found = DIMENSION_RE.search(sheet_head)
+    return int(found.group(1)) if found else None
 
 
 # ---------------------------------------------------------------- summaries
@@ -113,30 +143,83 @@ def mark_interrupted(session_factory: sessionmaker[Session]) -> None:
         db.commit()
 
 
-def execute_run(session_factory: sessionmaker[Session], run_id: str, data: bytes) -> None:
+def fail_stale_runs(db: Session, union_id: str, stale_after_s: float) -> None:
+    """Mark a queued or running run as failed when it is older than the deadline. Does not commit."""
+    cutoff = utcnow() - timedelta(seconds=stale_after_s)
+    for run in db.scalars(select(ScreeningRun).where(
+            ScreeningRun.union_id == union_id, ScreeningRun.status.in_(("queued", "running")),
+            ScreeningRun.created_at < cutoff)):
+        run.status, run.error, run.finished_at = "failed", STALE_RUN_ERROR, utcnow()
+
+
+def has_active_run(db: Session, union_id: str) -> bool:
+    count = db.scalar(select(func.count()).select_from(ScreeningRun).where(
+        ScreeningRun.union_id == union_id, ScreeningRun.status.in_(("queued", "running"))))
+    return bool(count)
+
+
+def execute_run(session_factory: sessionmaker[Session], run_id: str, data: bytes, max_rows: int) -> None:
+    """Run the engine and store the result. Any failure, also one at the final commit, ends with a `failed` row."""
     with session_factory() as db:
-        run = db.get(ScreeningRun, run_id)
-        if run is None:
-            return
-        run.status, run.started_at = "running", utcnow()
-        db.commit()
         try:
-            with _ENGINE_LOCK:
-                result, stats = _analyse(db, run, data)
-            run.result, run.month_stats, run.status = result, stats, "done"
-        except _RunFailed as exc:
-            run.status, run.error, run.result = "failed", str(exc), exc.result
-        except Exception:  # noqa: BLE001 - the reason stays in the server log; the console gets a plain sentence
-            log.exception("screening run %s failed", run_id)
-            run.status, run.error = "failed", "The engine could not process this workbook"
-        run.finished_at = utcnow()
-        db.commit()
+            _execute(db, run_id, data, max_rows)
+        except Exception:  # noqa: BLE001 - the reason stays in the server log
+            log.exception("screening run %s could not be stored", run_id)
+            db.rollback()
+            _record_failure(session_factory, run_id, "The result of the run could not be saved")
+
+
+def _execute(db: Session, run_id: str, data: bytes, max_rows: int) -> None:
+    run = db.get(ScreeningRun, run_id)
+    if run is None:
+        return
+    run.status, run.started_at = "running", utcnow()
+    db.commit()
+    try:
+        with _ENGINE_LOCK:
+            result, stats = _analyse(db, run, data, max_rows)
+        run.result, run.month_stats, run.status = result, stats, "done"
+    except _RunFailed as exc:
+        run.status, run.error, run.result = "failed", str(exc), exc.result
+    except Exception:  # noqa: BLE001 - the reason stays in the server log; the console gets a plain sentence
+        log.exception("screening run %s failed", run_id)
+        run.status, run.error = "failed", "The engine could not process this workbook"
+    run.finished_at = utcnow()
+    db.commit()
+
+
+def _record_failure(session_factory: sessionmaker[Session], run_id: str, message: str) -> None:
+    """Write `failed` in a new session. If this write fails too, the stale deadline frees the union later."""
+    try:
+        with session_factory() as db:
+            run = db.get(ScreeningRun, run_id)
+            if run is not None and run.status in ("queued", "running"):
+                run.status, run.error, run.finished_at = "failed", message, utcnow()
+                db.commit()
+    except Exception:  # noqa: BLE001
+        log.exception("screening run %s could not be marked failed", run_id)
 
 
 class _RunFailed(Exception):
     def __init__(self, message: str, result: dict | None = None):
         super().__init__(message)
         self.result = result
+
+
+def dcs_key(code: str | None) -> str:
+    """The digits of a society code or DCS number without leading zeros: 'DCS-001' and '1' both give '1'."""
+    digits = re.sub(r"\D", "", code or "")
+    return (digits.lstrip("0") or "0") if digits else ""
+
+
+def society_links(items: Iterable[tuple[str, T]]) -> dict[str, T]:
+    """Map dcs_key -> value for societies whose key is unique. A key that two societies share links to none."""
+    seen: dict[str, list[T]] = {}
+    for code, value in items:
+        key = dcs_key(code)
+        if key:
+            seen.setdefault(key, []).append(value)
+    return {key: values[0] for key, values in seen.items() if len(values) == 1}
 
 
 def _s(v) -> str | None:
@@ -158,13 +241,15 @@ def _serials(value) -> set[str]:
     return {t for t in re.split(r"[,;\s]+", str(value).strip("[]() ")) if t}
 
 
-def _analyse(db: Session, run: ScreeningRun, data: bytes) -> tuple[dict, list]:
+def _analyse(db: Session, run: ScreeningRun, data: bytes, max_rows: int) -> tuple[dict, list]:
     pipeline = import_repo_module("pipeline")
     pd = import_repo_module("pandas")
     try:
         frame = pd.read_excel(io.BytesIO(data), engine="openpyxl")
     except Exception as exc:  # noqa: BLE001
         raise _RunFailed("The workbook could not be read") from exc
+    if len(frame) > max_rows:
+        raise _RunFailed(f"The workbook has more than {max_rows} rows")
     try:
         accepted, rejected, diag = pipeline.inspect_collection_frame(frame, run.facility, run.file_month, run.file_year)
     except pipeline.InputValidationError as exc:
@@ -190,12 +275,12 @@ def _analyse(db: Session, run: ScreeningRun, data: bytes) -> tuple[dict, list]:
     cases = pipeline._review_case_rows(out["report"], out["shared_event_cases"])
     shared = out["shared_event_cases"]
     pattern_of = {r["case_id"]: _s(r.get("pattern_type")) for r in shared.to_dict("records")} if len(shared) else {}
-    soc_by_code = {s.code: s.id for s in db.scalars(select(Society).where(Society.union_id == run.union_id))}
+    soc_by_key = society_links((s.code, s.id) for s in db.scalars(select(Society).where(Society.union_id == run.union_id)))
 
     def to_case(r: dict) -> dict:
         dcs = None if r.get("dcs") is None or r["dcs"] != r["dcs"] else str(int(r["dcs"]))
         day_iso = _iso_day(str(r["screening_date"]))
-        sid = soc_by_code.get(dcs) if dcs else None
+        sid = soc_by_key.get(dcs_key(dcs)) if dcs else None
         alert_ids: list[str] = []
         if sid:
             alert_ids = [a.id for a in db.scalars(select(Alert).where(

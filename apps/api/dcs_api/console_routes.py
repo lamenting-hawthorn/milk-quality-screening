@@ -3,10 +3,13 @@
 Every query goes through security.scoped(). Cross-tenant ids look like 404. State changes are audited."""
 from __future__ import annotations
 
+from collections.abc import Callable, Coroutine
 from datetime import date
+from typing import Any, Literal
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Request, UploadFile
-from sqlalchemy import func, select
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Request, Response, UploadFile
+from fastapi.routing import APIRoute
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -56,9 +59,9 @@ def get_societies(days: int = Days, as_of: date | None = AsOf, p: Principal = De
     rows = analytics.societies(db, p, days, as_of or analytics.today_utc(), infer)
     latest = _latest_done_run(db, p)
     if latest is not None:  # a class that the latest run supplied or inferred (with baselines) wins over the rough guess
-        by_code = {s["dcs"]: s for s in (latest.result or {}).get("societies", [])}
-        for r in rows:
-            hit = by_code.get(r.code)
+        by_key = {run_service.dcs_key(s["dcs"]): s for s in (latest.result or {}).get("societies", [])}
+        for key, r in run_service.society_links((r.code, r) for r in rows).items():
+            hit = by_key.get(key)
             if hit and hit.get("milk_class"):
                 r.milk_class, r.milk_class_source = hit["milk_class"], hit.get("milk_class_source")
     return SocietiesOut(days=days, baseline_days=analytics.BASELINE_DAYS,
@@ -74,11 +77,12 @@ def get_devices(p: Principal = Depends(society_staff), db: Session = Depends(get
 # ---------------------------------------------------------------- drift
 @router.get("/drift", response_model=DriftOut)
 def get_drift(days: int = Query(90, ge=7, le=365), as_of: date | None = AsOf, society_id: str | None = None,
+              source: Literal["lab", "plant"] = Query("lab", description="Which reference readings to compare with"),
               p: Principal = Depends(qa_or_lab), db: Session = Depends(get_db)):
     if society_id is not None and db.scalar(select(Society.id).where(Society.id == society_id, Society.union_id == p.union_id)) is None:
         raise HTTPException(404, "Not found")
     try:
-        return drift_service.compute_drift(db, p, days, as_of or analytics.today_utc(), society_id)
+        return drift_service.compute_drift(db, p, days, as_of or analytics.today_utc(), society_id, source=source)
     except RepoModuleUnavailable:
         raise HTTPException(503, "The drift method is not installed on this server") from None
 
@@ -142,32 +146,60 @@ def _latest_done_run(db: Session, p: Principal) -> ScreeningRun | None:
                      .order_by(ScreeningRun.file_year.desc(), ScreeningRun.file_month.desc(), ScreeningRun.created_at.desc()).limit(1))
 
 
-@router.post("/screening-runs", status_code=202, response_model=RunSummary)
-async def create_screening_run(request: Request, background: BackgroundTasks, file: UploadFile = File(...),
-                               p: Principal = Depends(qa), db: Session = Depends(get_db)):
-    """Upload one monthly collection workbook. The engine runs after the reply; poll GET /v1/screening-runs/{id}."""
+MULTIPART_OVERHEAD_BYTES = 64 * 1024  # the multipart framing around the file in the request body
+
+
+class _UploadRoute(APIRoute):
+    """Answer 413 from the Content-Length header before the framework reads and spools the request body."""
+
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+        handle = super().get_route_handler()
+
+        async def guarded(request: Request) -> Response:
+            limit = request.app.state.settings.max_workbook_bytes + MULTIPART_OVERHEAD_BYTES
+            declared = request.headers.get("content-length", "")
+            if declared.isdigit() and int(declared) > limit:
+                raise HTTPException(413, "The request is larger than the workbook limit")
+            return await handle(request)
+
+        return guarded
+
+
+upload_router = APIRouter(route_class=_UploadRoute)
+
+
+@upload_router.post("/screening-runs", status_code=202, response_model=RunSummary)
+def create_screening_run(request: Request, background: BackgroundTasks, file: UploadFile = File(...),
+                         p: Principal = Depends(qa), db: Session = Depends(get_db)):
+    """Upload one monthly collection workbook. The engine runs after the reply; poll GET /v1/screening-runs/{id}.
+
+    This is a plain `def`, so the framework runs it in a worker thread: the zip checks do not block the event loop."""
     settings = request.app.state.settings
-    data = await file.read(settings.max_workbook_bytes + 1)
-    safe, facility, year, month = run_service.check_upload(file.filename, data, settings.max_workbook_bytes,
-                                                            settings.max_workbook_unpacked_bytes)
-    busy = db.scalar(select(func.count()).select_from(ScreeningRun).where(
-        ScreeningRun.union_id == p.union_id, ScreeningRun.status.in_(("queued", "running"))))
-    if busy:
-        raise HTTPException(409, "Another run for this union is still in progress")
-    same = db.scalar(select(func.count()).select_from(ScreeningRun).where(
-        ScreeningRun.union_id == p.union_id, ScreeningRun.facility == facility, ScreeningRun.file_year == year,
-        ScreeningRun.file_month == month, ScreeningRun.status == "done"))
-    if same:
-        raise HTTPException(409, "This facility and month were already screened")
-    run = ScreeningRun(union_id=p.union_id, filename=safe, facility=facility, file_year=year, file_month=month,
-                       size_bytes=len(data), file_sha256=run_service.file_digest(data), created_by_key=p.key_id)
-    db.add(run)
-    db.flush()
-    audit(db, p, "screening_run.create", "screening_run", run.id, None,
-          {"facility": facility, "year": year, "month": month, "size_bytes": len(data), "sha256": run.file_sha256})
-    db.commit()
-    background.add_task(run_service.execute_run, request.app.state.session_factory, run.id, data)
+    data = file.file.read(settings.max_workbook_bytes + 1)
+    safe, facility, year, month = run_service.check_upload(file.filename, data, settings)
+    with run_service.ADMISSION_LOCK:  # one transaction and one lock: check for a busy union, then insert
+        run_service.fail_stale_runs(db, p.union_id, settings.run_stale_after_s)
+        if run_service.has_active_run(db, p.union_id):
+            db.commit()  # keep the stale runs that were marked failed
+            raise HTTPException(409, "Another run for this union is still in progress")
+        same = db.scalar(select(ScreeningRun.id).where(
+            ScreeningRun.union_id == p.union_id, ScreeningRun.facility == facility, ScreeningRun.file_year == year,
+            ScreeningRun.file_month == month, ScreeningRun.status == "done").limit(1))
+        if same:
+            raise HTTPException(409, "This facility and month were already screened")
+        run = ScreeningRun(union_id=p.union_id, filename=safe, facility=facility, file_year=year, file_month=month,
+                           size_bytes=len(data), file_sha256=run_service.file_digest(data), created_by_key=p.key_id)
+        db.add(run)
+        db.flush()
+        audit(db, p, "screening_run.create", "screening_run", run.id, None,
+              {"facility": facility, "year": year, "month": month, "size_bytes": len(data), "sha256": run.file_sha256})
+        db.commit()
+    background.add_task(run_service.execute_run, request.app.state.session_factory, run.id, data,
+                        settings.max_workbook_rows)
     return run_service.summary_of(run)
+
+
+router.include_router(upload_router)
 
 
 @router.get("/screening-runs", response_model=RunsOut)

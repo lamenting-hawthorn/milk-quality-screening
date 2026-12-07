@@ -1,7 +1,9 @@
 from __future__ import annotations
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from . import __version__
 from .config import Settings
@@ -40,6 +42,13 @@ def create_app(settings: Settings | None = None, vision: VisionService | None = 
     app.include_router(router)
     app.include_router(console_router)
     app.include_router(report_router)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(_request: Request, exc: RequestValidationError) -> JSONResponse:
+        # The default handler echoes the rejected input. A NaN there cannot be written as JSON and gave a 500.
+        # The input is also not worth echoing, so the reply keeps only the place, the type and the message.
+        detail = [{"type": e["type"], "loc": list(e["loc"]), "msg": e["msg"]} for e in exc.errors()]
+        return JSONResponse(status_code=422, content={"detail": detail})
 
     @app.get("/healthz", response_model=HealthOut)
     def healthz():

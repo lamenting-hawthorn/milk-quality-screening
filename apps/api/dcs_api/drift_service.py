@@ -1,7 +1,7 @@
 """Analyser drift from AMCU readings against stored reference readings (method M4, experiments/drift.py).
 
 An AMCU reading is the fat and SNF stored on a collection record. A reference reading is a lab or plant value for
-the SAME milk, stored in `reference_readings`. Pairs are grouped per society and analyser (device), averaged per day,
+the SAME milk, stored in `reference_readings`. One source (lab by default, or plant) is used per call, so the two are never mixed. Pairs are grouped per society and analyser (device), averaged per day,
 and monitored with the two-sided CUSUM of the M4 method. A flag means "check calibration"; it does not say that the
 analyser is wrong, because the reference method has its own error."""
 from __future__ import annotations
@@ -28,13 +28,14 @@ def _num(x) -> float | None:
     return x if math.isfinite(x) else None
 
 
-def compute_drift(db: Session, p: Principal, days: int, as_of: date, society_id: str | None = None) -> DriftOut:
+def compute_drift(db: Session, p: Principal, days: int, as_of: date, society_id: str | None = None, *,
+                  source: str = "lab") -> DriftOut:
     drift = import_repo_module("experiments.drift")
     pd = import_repo_module("pandas")
     since = as_of - timedelta(days=days - 1)
     q = (select(ReferenceReading, CollectionRecord)
          .join(CollectionRecord, CollectionRecord.id == ReferenceReading.record_id)
-         .where(ReferenceReading.day >= since, ReferenceReading.day <= as_of))
+         .where(ReferenceReading.day >= since, ReferenceReading.day <= as_of, ReferenceReading.source == source))
     q = scoped(q, ReferenceReading, p, society_id)
     rows = db.execute(q).all()
     thresholds = dict(drift.DEFAULT_THRESHOLDS)
