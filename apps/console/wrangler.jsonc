@@ -1,15 +1,20 @@
-// Cloudflare Workers deployment for the console. The console is a static site, so this Worker has assets only.
-// Deploy: npm run build && npx wrangler deploy
-// URL: https://milk-console.<your-subdomain>.workers.dev
+// Cloudflare Workers deployment for the console.
+// Static files come from dist/. The small script in worker/index.js forwards /api/* to the API at API_ORIGIN, so the
+// console always calls its own origin. Build the console with VITE_API_BASE_URL=https://<this-worker-host>/api.
+// Deploy: npm run build && npx wrangler deploy --var API_ORIGIN:https://<api-host>
 // Workers static assets read dist/_headers, so the same security headers apply as on Netlify or Pages.
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "milk-console",
+  "main": "./worker/index.js",
   "compatibility_date": "2026-12-01",
   "assets": {
     "directory": "./dist",
-    "not_found_handling": "single-page-application"
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
   },
+  "vars": { "API_ORIGIN": "" },
   "workers_dev": true,
   "preview_urls": true,
   "observability": { "enabled": true }

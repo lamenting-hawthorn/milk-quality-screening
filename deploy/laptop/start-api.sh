@@ -2,7 +2,8 @@
 # Run the API on this computer and publish it with a Cloudflare quick tunnel.
 #   bash deploy/laptop/start-api.sh
 # Data, keys and logs go to ~/Projects/milk-run (outside the repository).
-# Stop: press Ctrl-C in this window. The tunnel URL changes each time the tunnel starts.
+# Stop: press Ctrl-C in this window. The tunnel URL changes each time the tunnel starts; this script then points the
+# console's /api forwarder (apps/console/worker/index.js) at the new URL, so the console address stays the same.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -46,5 +47,15 @@ done
 [ -n "$URL" ] || { echo "The tunnel did not start. See $RUN/tunnel.log"; exit 1; }
 echo "$URL" > "$RUN/tunnel-url.txt"
 echo "Public API URL: $URL"
+
+# Point the console's /api forwarder at the new tunnel. This reuses the last console build, so it takes seconds.
+if [ -d "$REPO/apps/console/dist" ] && [ -d "$REPO/apps/console/node_modules" ]; then
+  echo "Connecting the console at $CONSOLE_ORIGIN to this API"
+  (cd "$REPO/apps/console" && npx wrangler deploy --var "API_ORIGIN:$URL" > "$RUN/connect.log" 2>&1) \
+    && echo "Console connected." \
+    || echo "Could not update the console (see $RUN/connect.log). Run deploy/laptop/deploy-console.sh."
+else
+  echo "Run deploy/laptop/deploy-console.sh once to build and deploy the console."
+fi
 echo "Keep this window open. Logs: $RUN/api.log and $RUN/tunnel.log"
 wait "$API_PID"

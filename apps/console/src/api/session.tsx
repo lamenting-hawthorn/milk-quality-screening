@@ -14,9 +14,12 @@ const BASE_STORE = 'console.apiBase'
 
 export type Mode = 'live' | 'demo'
 
+/** The API address. A build-time address wins over a saved one: a deployed console allows only that origin in its
+ * Content Security Policy, so an address saved during an earlier visit would only fail. */
 export function defaultBaseUrl(): string {
-  const stored = localStorage.getItem(BASE_STORE)
-  return stored ?? (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? 'http://localhost:8000'
+  const built = import.meta.env.VITE_API_BASE_URL as string | undefined
+  if (built) return built
+  return localStorage.getItem(BASE_STORE) ?? 'http://localhost:8000'
 }
 export function storeBaseUrl(value: string) {
   localStorage.setItem(BASE_STORE, value)
