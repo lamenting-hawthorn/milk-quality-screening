@@ -1,0 +1,77 @@
+@import "./styles/globals.css";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+
+/* BoardUI globals.css sets the dark variant, the base resets and the table styles.
+ * theme.css holds the one token set (semantic tokens, chart-1 to chart-9, status colours). This file adds
+ * only the console fonts, the page frame and a few motion helpers. It defines no colour of its own. */
+
+@theme inline {
+  --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'Geist Mono Variable', ui-monospace, monospace;
+}
+
+@layer base {
+  * {
+    border-color: var(--color-separator-border);
+  }
+  html {
+    font-size: 16px;
+    -webkit-text-size-adjust: 100%;
+    font-family: var(--font-sans);
+  }
+  body {
+    @apply bg-background-full text-text-primary antialiased;
+    font-size: 13px;
+    line-height: 1.5;
+    font-feature-settings: 'tnum' 1, 'cv11' 1;
+    text-rendering: optimizeLegibility;
+    overflow: hidden;
+  }
+  #root { height: 100dvh; }
+  :focus-visible {
+    outline: 2px solid var(--color-border-focus-ring);
+    outline-offset: 1px;
+    border-radius: 4px;
+  }
+  button, [role='button'], a { cursor: default; }
+  a { color: inherit; text-decoration: none; }
+  ::selection { background: color-mix(in oklch, var(--color-accent-500) 30%, transparent); }
+  * { scrollbar-width: thin; scrollbar-color: color-mix(in oklch, var(--color-text-primary) 18%, transparent) transparent; }
+  .num { font-variant-numeric: tabular-nums; }
+}
+
+/* Motion: short and quiet. Switch off for people who ask for less motion. */
+@layer utilities {
+  .t-fast { transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease, opacity 120ms ease; }
+  .enter { animation: enter 180ms cubic-bezier(0.2, 0, 0, 1) backwards; }
+  .peek-in { animation: peek-in 180ms cubic-bezier(0.2, 0, 0, 1) backwards; }
+  .blur-in { animation: blur-in 200ms ease-out backwards; }
+  .t-base { transition: all 160ms cubic-bezier(0.2, 0, 0, 1); }
+}
+
+/* Touch targets are at least 44 px on touch and phone widths. A 24 px hit area is the floor everywhere
+ * (WCAG 2.2, target size minimum). */
+@layer base {
+  button, [role="tab"], [role="menuitem"], [role="checkbox"], select, summary { min-height: 24px; }
+  @media (pointer: coarse), (max-width: 639px) {
+    button, [role="tab"], [role="menuitem"], select, summary, input[type="text"], input[type="search"], input[type="password"], input[type="month"], input[type="file"] {
+      min-height: 44px;
+    }
+    button:not(:where([class*="w-"], [class*="size-"])) { min-width: 44px; }
+    [data-case] { min-height: 44px; }
+    [data-case] button, [data-case] input { min-height: 0; min-width: 0; }
+  }
+}
+
+@keyframes enter { from { opacity: 0; transform: translateY(4px); } }
+@keyframes peek-in { from { opacity: 0; transform: translateX(14px); } }
+@keyframes blur-in { from { opacity: 0; filter: blur(3px); } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

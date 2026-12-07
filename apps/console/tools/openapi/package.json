@@ -1,0 +1,9 @@
+{
+  "name": "console-openapi-tools",
+  "private": true,
+  "description": "Builds src/api/schema.d.ts from the API OpenAPI schema. It has its own TypeScript 5 because openapi-typescript needs the compiler API, which TypeScript 7 does not ship.",
+  "devDependencies": {
+    "openapi-typescript": "7.13.0",
+    "typescript": "~5.9.3"
+  }
+}

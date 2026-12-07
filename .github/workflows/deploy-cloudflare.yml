@@ -1,0 +1,62 @@
+name: Deploy console to Cloudflare
+
+# Builds apps/console and deploys it to Cloudflare Workers (static assets).
+# Required repository secrets:
+#   CLOUDFLARE_API_TOKEN   token with "Workers Scripts: Edit" on the account (template "Edit Cloudflare Workers")
+#   CLOUDFLARE_ACCOUNT_ID  the account id
+# Optional repository variable:
+#   CONSOLE_API_BASE_URL   origin of the deployed API. If it is empty, the build runs in demo mode.
+on:
+  workflow_dispatch:
+    inputs:
+      demo:
+        description: "Build in demo mode (sample data in the browser, no API)"
+        type: boolean
+        default: true
+  push:
+    branches: [main]
+    paths:
+      - "apps/console/**"
+      - ".github/workflows/deploy-cloudflare.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-cloudflare
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/console
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/console/package-lock.json
+      - run: npm ci
+      - name: Build
+        env:
+          DEMO_INPUT: ${{ github.event.inputs.demo }}
+          API_URL: ${{ vars.CONSOLE_API_BASE_URL }}
+        run: |
+          if [ "$DEMO_INPUT" = "true" ] || [ -z "$API_URL" ]; then
+            echo "Demo-mode build"
+            VITE_DEMO_MODE=1 npm run build
+          else
+            echo "Build against $API_URL"
+            VITE_API_BASE_URL="$API_URL" npm run build
+          fi
+      - run: npm run test:build
+      - name: Deploy
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: apps/console
+          command: deploy

@@ -28,6 +28,21 @@ from .models import (
     Society,
     utcnow,
 )
+from .out_schemas import (
+    AlertOut,
+    AuditOut,
+    ChainReportOut,
+    CollectionOut,
+    ExtractionOut,
+    FarmerCodeOut,
+    FarmerOut,
+    LabResultCreated,
+    LabResultOut,
+    MeOut,
+    RapidTestOut,
+    ReceiptOut,
+    SampleOut,
+)
 from .schemas import ActionIn, Analyte, BatchIn, DocType, FarmerIn, LabResultIn, RapidResult, SampleIn
 from .security import Principal, audit, current_principal, get_db, get_scoped, require, scoped
 from .vision_service import VisionUnavailable
@@ -39,14 +54,17 @@ secretary_or_qa = require("device", "dcs_secretary", "union_qa")
 farmer_admin = require("dcs_secretary", "union_qa")  # the PWA only reads farmers; bare device keys cannot create them
 qa = require("union_qa")
 lab = require("lab")
+extractor = require("device", "dcs_secretary", "lab")  # the lab reads its own printouts; union_qa does not scan photos
 
 
 # ---------------------------------------------------------------- whoami / farmers
-@router.get("/me")
-def me(p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
+@router.get("/me", response_model=MeOut, response_model_exclude_unset=True)
+def me(request: Request, p: Principal = Depends(current_principal), db: Session = Depends(get_db)):
     soc = db.get(Society, p.society_id) if p.society_id else None
     return {"role": p.role, "union_id": p.union_id, "society_id": p.society_id, "device_id": p.device_id,
-            "society_name": soc.name if soc else None}
+            "society_name": soc.name if soc else None,
+            # Only union QA may ask for reports, so only that role is told which providers this server allows.
+            "enabled_report_providers": list(request.app.state.settings.report_providers) if p.role == "union_qa" else []}
 
 
 def _farmer_out(f: Farmer) -> dict:
@@ -54,13 +72,22 @@ def _farmer_out(f: Farmer) -> dict:
             "language": f.language, "notify_consent": f.notify_consent, "active": f.active}
 
 
-@router.get("/farmers")
+@router.get("/farmers", response_model=list[FarmerOut], response_model_exclude_unset=True)
 def list_farmers(society_id: str | None = None, p: Principal = Depends(secretary_or_qa), db: Session = Depends(get_db)):
     rows = db.scalars(scoped(select(Farmer).order_by(Farmer.code), Farmer, p, society_id)).all()
     return [_farmer_out(f) for f in rows]
 
 
-@router.post("/farmers", status_code=201)
+@router.get("/farmers/codes", response_model=list[FarmerCodeOut], response_model_exclude_unset=True)
+def list_farmer_codes(society_id: str | None = None, p: Principal = Depends(secretary_or_qa),
+                      db: Session = Depends(get_db)):
+    """The same farmers as GET /v1/farmers, but only id, society, code, language and the consent flag. Names and phones stay on the server."""
+    rows = db.scalars(scoped(select(Farmer).order_by(Farmer.code), Farmer, p, society_id)).all()
+    return [{"id": f.id, "society_id": f.society_id, "code": f.code, "language": f.language,
+             "notify_consent": f.notify_consent} for f in rows]
+
+
+@router.post("/farmers", status_code=201, response_model=FarmerOut, response_model_exclude_unset=True)
 def create_farmer(body: FarmerIn, p: Principal = Depends(farmer_admin), db: Session = Depends(get_db)):
     society_id = p.society_id or body.society_id
     if not society_id or db.scalar(select(Society.id).where(Society.id == society_id, Society.union_id == p.union_id)) is None:
@@ -129,7 +156,7 @@ def _rec_out(r: CollectionRecord) -> dict:
             "record_hash": r.record_hash, "received_at": r.received_at.isoformat()}
 
 
-@router.get("/collections")
+@router.get("/collections", response_model=list[CollectionOut], response_model_exclude_unset=True)
 def list_collections(day: date | None = None, shift: str | None = None, farmer_code: str | None = None,
                      society_id: str | None = None, limit: int = Query(500, le=2000),
                      p: Principal = Depends(secretary_or_qa), db: Session = Depends(get_db)):
@@ -140,12 +167,13 @@ def list_collections(day: date | None = None, shift: str | None = None, farmer_c
         q = q.where(CollectionRecord.shift == shift)
     if farmer_code:
         q = q.where(CollectionRecord.farmer_code == farmer_code)
-    # Ordered by when the milk was collected, not when the batch happened to sync.
-    q = q.order_by(CollectionRecord.collected_at, CollectionRecord.device_seq).limit(limit)
-    return [_rec_out(r) for r in db.scalars(q)]
+    # The limit keeps the NEWEST rows. The reply is ordered by when the milk was collected (oldest first),
+    # not by when the batch happened to sync.
+    q = q.order_by(CollectionRecord.collected_at.desc(), CollectionRecord.device_seq.desc()).limit(limit)
+    return [_rec_out(r) for r in reversed(db.scalars(q).all())]
 
 
-@router.get("/collections/verify-chain")
+@router.get("/collections/verify-chain", response_model=ChainReportOut, response_model_exclude_unset=True)
 def verify_chain(device_id: str | None = None, p: Principal = Depends(secretary_or_qa), db: Session = Depends(get_db)):
     dev_id = device_id or p.device_id
     if not dev_id:
@@ -172,7 +200,7 @@ def _alert_out(a: Alert, events: list[AlertEvent] | None = None) -> dict:
     return d
 
 
-@router.get("/alerts")
+@router.get("/alerts", response_model=list[AlertOut], response_model_exclude_unset=True)
 def list_alerts(day: date | None = None, status: str | None = None, society_id: str | None = None,
                 p: Principal = Depends(secretary_or_qa), db: Session = Depends(get_db)):
     q = scoped(select(Alert), Alert, p, society_id)
@@ -183,7 +211,7 @@ def list_alerts(day: date | None = None, status: str | None = None, society_id: 
     return [_alert_out(a) for a in db.scalars(q.order_by(Alert.day.desc(), Alert.score.desc()))]
 
 
-@router.get("/alerts/{alert_id}")
+@router.get("/alerts/{alert_id}", response_model=AlertOut, response_model_exclude_unset=True)
 def get_alert(alert_id: str, p: Principal = Depends(secretary_or_qa), db: Session = Depends(get_db)):
     a = get_scoped(db, Alert, alert_id, p)
     ev = db.scalars(select(AlertEvent).where(AlertEvent.alert_id == a.id).order_by(AlertEvent.created_at)).all()
@@ -201,7 +229,7 @@ _TRANSITIONS = {
 _ACTION_ROLES = {"reopen": ("union_qa",)}
 
 
-@router.post("/alerts/{alert_id}/actions")
+@router.post("/alerts/{alert_id}/actions", response_model=AlertOut, response_model_exclude_unset=True)
 def alert_action(alert_id: str, body: ActionIn, p: Principal = Depends(secretary_or_qa),
                  db: Session = Depends(get_db)):
     if p.role not in _ACTION_ROLES.get(body.action, ("device", "dcs_secretary", "union_qa")):
@@ -359,7 +387,7 @@ async def _store_photo(request: Request, db: Session, t: RapidTest, photo: Uploa
     return data
 
 
-@router.get("/rapid-tests")
+@router.get("/rapid-tests", response_model=list[RapidTestOut], response_model_exclude_unset=True)
 def list_rapid_tests(farmer_code: str | None = None, alert_id: str | None = None, society_id: str | None = None,
                      p: Principal = Depends(secretary_or_qa), db: Session = Depends(get_db)):
     q = scoped(select(RapidTest), RapidTest, p, society_id)
@@ -381,12 +409,12 @@ def rapid_test_photo(test_id: str, request: Request, p: Principal = Depends(secr
 
 
 # ---------------------------------------------------------------- photo extraction (proposals only)
-@router.post("/extractions")
+@router.post("/extractions", response_model=ExtractionOut, response_model_exclude_unset=True)
 def propose_extraction(
     request: Request,
     doc_type: DocType = Form("auto"),
     photo: UploadFile = File(...),
-    p: Principal = Depends(secretary),
+    p: Principal = Depends(extractor),
     db: Session = Depends(get_db),
 ):
     """Read a photo of a receipt slip / register page / lab printout / sample label and return PROPOSED field values.
@@ -394,7 +422,7 @@ def propose_extraction(
     Nothing is saved as a record: the secretary reviews, edits and confirms in the normal entry flow. The photo is not
     stored. The audit log records who asked, the document type, backend, photo hash and counts, never the values.
     """
-    if p.society_id is None:
+    if p.society_id is None and p.role != "lab":
         raise HTTPException(403, "Key not bound to a society")
     svc = request.app.state.vision
     if not svc.enabled:
@@ -410,7 +438,8 @@ def propose_extraction(
         raise HTTPException(422, f"Could not read the image: {exc}")
     finally:
         svc.release()
-    _flag_unknown_farmers(db, p, result)
+    if p.society_id is not None:  # a lab key has no society, so there is no farmer list to check
+        _flag_unknown_farmers(db, p, result)
     out = result.to_dict()
     out["photo_sha256"] = hashlib.sha256(data).hexdigest()
     audit(db, p, "extraction.propose", "photo", out["photo_sha256"], p.society_id,
@@ -462,7 +491,7 @@ def create_sample(body: SampleIn, p: Principal = Depends(secretary_or_qa), db: S
     return {"id": s.id, "sample_id": sid}
 
 
-@router.get("/samples")
+@router.get("/samples", response_model=list[SampleOut], response_model_exclude_unset=True)
 def list_samples(society_id: str | None = None, p: Principal = Depends(require("union_qa", "lab", "dcs_secretary", "device")),
                  db: Session = Depends(get_db)):
     rows = db.scalars(scoped(select(Sample).order_by(Sample.taken_at.desc()).limit(500), Sample, p, society_id))
@@ -470,7 +499,7 @@ def list_samples(society_id: str | None = None, p: Principal = Depends(require("
              "record_id": s.record_id, "taken_at": s.taken_at.isoformat()} for s in rows]
 
 
-@router.post("/lab-results", status_code=201)
+@router.post("/lab-results", status_code=201, response_model=LabResultCreated, response_model_exclude_unset=True)
 def post_lab_result(body: LabResultIn, p: Principal = Depends(lab), db: Session = Depends(get_db)):
     s = db.scalar(select(Sample).where(Sample.union_id == p.union_id, Sample.sample_id == body.sample_id))
     if s is None:
@@ -491,7 +520,7 @@ def post_lab_result(body: LabResultIn, p: Principal = Depends(lab), db: Session 
     return {"id": r.id, "sample_id": r.sample_id}
 
 
-@router.get("/lab-results")
+@router.get("/lab-results", response_model=list[LabResultOut], response_model_exclude_unset=True)
 def list_lab_results(sample_id: str | None = None, society_id: str | None = None,
                      p: Principal = Depends(require("union_qa", "lab", "dcs_secretary", "device")),
                      db: Session = Depends(get_db)):
@@ -516,13 +545,13 @@ def _receipt(db: Session, p: Principal, rec: CollectionRecord, lang: str | None)
             "translation_review": receipts.language_review_status()[lang]}
 
 
-@router.get("/receipts/{record_id}")
+@router.get("/receipts/{record_id}", response_model=ReceiptOut, response_model_exclude_unset=True)
 def get_receipt(record_id: str, lang: str | None = None, p: Principal = Depends(secretary_or_qa),
                 db: Session = Depends(get_db)):
     return _receipt(db, p, get_scoped(db, CollectionRecord, record_id, p), lang)
 
 
-@router.get("/receipts")
+@router.get("/receipts", response_model=list[ReceiptOut], response_model_exclude_unset=True)
 def list_receipts(day: date, farmer_code: str, lang: str | None = None, p: Principal = Depends(secretary_or_qa),
                   db: Session = Depends(get_db)):
     rows = db.scalars(scoped(select(CollectionRecord).where(
@@ -531,7 +560,7 @@ def list_receipts(day: date, farmer_code: str, lang: str | None = None, p: Princ
     return [_receipt(db, p, r, lang) for r in rows]
 
 
-@router.post("/receipts/{record_id}/send")
+@router.post("/receipts/{record_id}/send", response_model=ReceiptOut, response_model_exclude_unset=True)
 def send_receipt(record_id: str, request: Request, channel: str = "sms", lang: str | None = None,
                  p: Principal = Depends(secretary), db: Session = Depends(get_db)):
     rec = get_scoped(db, CollectionRecord, record_id, p)
@@ -548,7 +577,7 @@ def send_receipt(record_id: str, request: Request, channel: str = "sms", lang: s
 
 
 # ---------------------------------------------------------------- audit
-@router.get("/audit")
+@router.get("/audit", response_model=list[AuditOut], response_model_exclude_unset=True)
 def list_audit(entity_type: str | None = None, entity_id: str | None = None, limit: int = Query(200, le=1000),
                p: Principal = Depends(secretary_or_qa), db: Session = Depends(get_db)):
     q = select(AuditLog).where(AuditLog.union_id == p.union_id)

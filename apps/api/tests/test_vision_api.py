@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from conftest import make_world
 from dcs_api.config import Settings
-from dcs_api.models import AuditLog, CollectionRecord, RapidTest
+from dcs_api.models import AuditLog, CollectionRecord, LabResult, RapidTest
 from dcs_api.vision_service import VisionService
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -88,8 +88,7 @@ def test_extraction_auth_roles_limits_and_switches(tmp_path):
     w = vworld(tmp_path)
     c = w.client
     assert c.post("/v1/extractions", files={"photo": ("p.png", io.BytesIO(PNG))}).status_code == 401
-    assert post_photo(w, "qa1").status_code == 403  # secretaries / devices only
-    assert post_photo(w, "lab1").status_code == 403
+    assert post_photo(w, "qa1").status_code == 403  # secretaries, devices and the lab only
     assert post_photo(w, doc_type="passport").status_code == 422
     assert post_photo(w, data=b"<html>not an image</html>").status_code == 415
     too_big = PNG + b"0" * (5 * 1024 * 1024)
@@ -102,6 +101,22 @@ def test_extraction_auth_roles_limits_and_switches(tmp_path):
         svc.release()
         svc.release()
     assert post_photo(w).status_code == 200
+
+
+def test_lab_key_can_scan_a_printout_and_nothing_is_saved(tmp_path):
+    lab_lines = ["SAMPLE ID: S-20261112-0001", "DATE: 12/11/2026", "Urea 36.9 mg/100mL Colorimetric"]
+    w = vworld(tmp_path, lines=lab_lines)
+    r = post_photo(w, "lab1", doc_type="lab_result")
+    assert r.status_code == 200, r.text
+    j = r.json()
+    assert j["requires_confirmation"] is True and j["doc_type"] == "lab_result"
+    with Session(w.app.state.engine) as db:
+        assert db.scalar(select(func.count()).select_from(LabResult)) == 0
+        entry = db.scalars(select(AuditLog).where(AuditLog.action == "extraction.propose")).one()
+        assert entry.actor_role == "lab" and entry.society_id is None
+        assert "36.9" not in str(entry.detail)
+    # A union_qa key still cannot scan photos.
+    assert post_photo(w, "qa1", doc_type="lab_result").status_code == 403
 
 
 def test_extraction_disabled_and_unavailable(tmp_path):
@@ -227,6 +242,6 @@ def test_migration_adds_strip_reading_to_an_existing_database(tmp_path):
         db.add(SchemaVersion(version=1))
         db.commit()
     assert "strip_reading" not in {c["name"] for c in inspect(eng).get_columns("rapid_tests")}
-    assert migrate(eng) == 2
+    assert migrate(eng) == 3
     assert "strip_reading" in {c["name"] for c in inspect(eng).get_columns("rapid_tests")}
-    assert migrate(eng) == 2  # idempotent
+    assert migrate(eng) == 3  # idempotent

@@ -16,6 +16,7 @@ This is a **working scaffold**: the demo path works end to end, production harde
 |---|---|
 | `api/` | FastAPI + SQLAlchemy ingestion/review API (SQLite dev, Postgres-ready), pytest suite, `seed.py` |
 | `dcs-pwa/` | Offline-first PWA (plain TypeScript + Vite, no UI framework), vitest suite |
+| `console/` | Web console for union QA and lab staff (React, Vite, Tailwind), with a sample-data mode. See [`console/README.md`](console/README.md) |
 | `shared/receipt_templates.json` | Single source of farmer-receipt text for API and PWA (en/hi/gu) |
 | `scripts/dev.sh`, `Makefile`, `docker-compose.yml` | Dev tooling |
 
@@ -50,6 +51,16 @@ optionally (`reports`, `decision_layer`, `vision`) are not inside it: report end
 warning and `/v1/extractions` is unavailable until the build context is the repository root and the extras
 (`.[llm,decision-layer,vision]`) are installed. In a checkout or an `pip install -e .` environment they are found automatically.
 
+### Web console
+
+```bash
+cd apps/console && npm ci && npm run dev -- --port 5174 --strictPort   # the PWA uses 5173
+```
+
+The API allows only the origins in `DCS_CORS_ORIGINS`. Add the console origin to it (for example `http://localhost:5174`).
+Sign in with a QA key from `make seed`, or push **Explore with sample data** to use it without the API.
+Tests: `npm test`. Details: [`console/README.md`](console/README.md).
+
 Optional Postgres: `docker compose up --build` (see comments in `docker-compose.yml`).
 The Postgres path is configured but **not exercised by the tests** (they use SQLite).
 
@@ -60,6 +71,49 @@ The Postgres path is configured but **not exercised by the tests** (they use SQL
 4. **Alerts**: fetch alerts, tap Seen / Re-test / Lab sample taken. Actions queue offline and sync later.
 5. **Rapid test**: pick farmer, test, result, take a photo (phone camera). **Receipt** from any entry in en/hi/gu.
 6. **Today > Import AMCU CSV** with columns like `Member Code, Qty, Fat %, SNF %, CLR, Amount`.
+
+## Console endpoints (API 0.2.0)
+
+These endpoints feed the web console. Every query is tenant scoped; a cross-tenant id answers 404. The OpenAPI schema
+is the contract: `npm run gen:api` in `console/` builds the TypeScript types from it. The workflow `console.yml` runs
+`npm run check:api-types` on every change in `apps/api/` or `apps/console/`, and it fails when the committed
+`schema.d.ts` is stale. Most existing endpoints keep their paths and shapes; they only gained response models.
+Two changed: `GET /v1/collections` keeps the newest rows when `limit` cuts the list, and `POST /v1/extractions`
+answers only the roles `device`, `dcs_secretary` and `lab` and has a fixed reply model.
+
+| Endpoint | Roles | Use |
+|---|---|---|
+| `GET /v1/overview?days=&as_of=` | union_qa | Cases by priority and status, escalations, lab confirmation rate, median hours to resolve, cases per day, needs-attention list |
+| `GET /v1/societies?days=&as_of=` | union_qa | Per society: milk class (supplied or inferred), analyser ids, member farmers, alert rate against its own baseline (the 60 days before the window), last collection |
+| `GET /v1/devices` | union_qa, dcs_secretary, device (own society) | Devices, last sync, max `device_seq`, sequence gaps, hash-chain status |
+| `GET /v1/drift?days=&society_id=&source=` | union_qa, lab | Analyser drift (method M4, `experiments/drift.py`) from AMCU readings against stored reference readings of one source (`lab`, the default, or `plant`), with the daily bias series. The two sources are never mixed |
+| `POST /v1/reference-readings` | lab | Store a lab or plant fat/SNF value for the same milk as one collection record (by society code, farmer code, day and shift). Audited and idempotent by `id` |
+| `GET /v1/reference-readings` | union_qa, lab | Recent reference readings |
+| `POST /v1/screening-runs` | union_qa | Upload one monthly `.xlsx` workbook (10 MiB, name must contain `month of <Month> <Year>`). Answers 202; the engine (`pipeline.py`) runs in a background task. See the limits below |
+| `GET /v1/screening-runs`, `GET /v1/screening-runs/{id}` | union_qa | Run status, rejected rows, review cases, facility clusters, route clusters, common-mode shifts, route table |
+| `GET /v1/farmers/codes` | union_qa, dcs_secretary, device | Farmer ids, codes, language and message consent. No names, no phones |
+| `GET /v1/me` | any | Now also lists `enabled_report_providers` (union_qa only; empty for other roles) |
+
+Limits and notes:
+
+- A screening run uses the earlier runs of the same union as history, so baselines build up as in `pipeline.run_pipeline`.
+  The first months give `seed_only` runs without review cases. The same facility and month cannot be run twice.
+- Rows that fail validation are listed with their source row and reason. They are not dropped silently (first 500 stored).
+- A run that was queued or running when the server stopped is marked failed at the next start.
+- A run that is still queued or running 30 minutes after it was created is stale (`DCS_RUN_STALE_AFTER_S`). The next upload for
+  that union marks it failed and is accepted. If a run fails at any step, also when the result cannot be saved, it ends as `failed`.
+- Upload limits: 10 MiB (`DCS_MAX_WORKBOOK_BYTES`), 200000 rows (`DCS_MAX_WORKBOOK_ROWS`), 2000 entries in the zip file and 120 MiB
+  unpacked. A request whose `Content-Length` is more than the file limit plus 64 KiB gets 413 before the body is read. A request
+  without `Content-Length` is not stopped at this point, so keep the limit of the reverse proxy.
+- **Run the API with one worker** (one `uvicorn` process). The lock for the busy check and the engine lock are per process, and
+  the start-up step `mark_interrupted` marks every queued or running run as failed. With two workers, a second worker can start a run
+  at the same time, and a worker that starts late can mark the run of the first worker as failed.
+- A screening case links to a console society when the digits of the society code, without leading zeros, equal the DCS number of the
+  case. `DCS-001` and `1` both give `1`. If two societies of one union give the same number, none of them is linked.
+- `GET /v1/collections` now keeps the newest rows when `limit` cuts the list (it used to keep the oldest).
+- `DCS_CORS_ORIGINS` sets the allowed browser origins. The defaults include the console dev server (`http://localhost:5174`).
+- The engine, drift method and report writer come from the repository packages. They are not in the Docker image yet, so
+  those endpoints answer 503 there (see the Docker note above).
 
 ## Decision layer hook
 

@@ -1,0 +1,35 @@
+# Render Blueprint for the API and its Postgres database.
+# Use: Render dashboard > New > Blueprint > pick this repository. Render reads this file.
+# The console is hosted on Cloudflare (apps/console/wrangler.jsonc), not here.
+# Steps after the first deploy: deploy/README.md.
+services:
+  - type: web
+    name: milk-api
+    runtime: docker
+    dockerfilePath: ./deploy/api.Dockerfile
+    dockerContext: .
+    plan: starter            # a persistent disk needs a paid instance; the free plan also sleeps
+    region: singapore        # nearest Render region to India
+    numInstances: 1          # one instance only: the screening-run lock is per process
+    healthCheckPath: /healthz
+    disk:
+      name: media            # rapid-test and lab photos
+      mountPath: /data/media
+      sizeGB: 1
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: milk-db
+          property: connectionString
+      - key: DCS_CORS_ORIGINS
+        value: https://milk-console.hawthorn-labs.workers.dev   # the console on Cloudflare; add origins with commas
+      - key: DCS_DECISION_SALT
+        generateValue: true
+      - key: DCS_REPORT_PROVIDERS
+        value: template      # add "anthropic" only after you decide to send report facts to that provider
+
+databases:
+  - name: milk-db
+    plan: basic-256mb
+    region: singapore
+    postgresMajorVersion: "16"

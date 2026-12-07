@@ -19,6 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .models import Alert, Farmer, LabResult, Society, Union
+from .out_schemas import ReportOut
 from .security import Principal, audit, get_db, get_scoped, require, scoped
 
 router = APIRouter(prefix="/v1/reports")
@@ -97,7 +98,7 @@ def _audit(db, p, request, report, detail, society_id=None):
     db.commit()
 
 
-@router.post("/case")
+@router.post("/case", response_model=ReportOut)
 def case_report(body: CaseReportIn, request: Request, p: Principal = Depends(qa), db: Session = Depends(get_db)):
     facts, plan, providers, writer = _reports()
     provider = _provider(request, body.provider, providers)
@@ -114,7 +115,7 @@ def case_report(body: CaseReportIn, request: Request, p: Principal = Depends(qa)
     return _respond(report, "case")
 
 
-@router.post("/monthly")
+@router.post("/monthly", response_model=ReportOut)
 def monthly_report(body: MonthlyReportIn, request: Request, p: Principal = Depends(qa), db: Session = Depends(get_db)):
     facts, plan, providers, writer = _reports()
     provider = _provider(request, body.provider, providers)
