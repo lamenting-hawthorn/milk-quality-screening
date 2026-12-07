@@ -140,9 +140,10 @@ def list_collections(day: date | None = None, shift: str | None = None, farmer_c
         q = q.where(CollectionRecord.shift == shift)
     if farmer_code:
         q = q.where(CollectionRecord.farmer_code == farmer_code)
-    # Ordered by when the milk was collected, not when the batch happened to sync.
-    q = q.order_by(CollectionRecord.collected_at, CollectionRecord.device_seq).limit(limit)
-    return [_rec_out(r) for r in db.scalars(q)]
+    # The limit keeps the NEWEST rows. The reply is ordered by when the milk was collected (oldest first),
+    # not by when the batch happened to sync.
+    q = q.order_by(CollectionRecord.collected_at.desc(), CollectionRecord.device_seq.desc()).limit(limit)
+    return [_rec_out(r) for r in reversed(db.scalars(q).all())]
 
 
 @router.get("/collections/verify-chain")
