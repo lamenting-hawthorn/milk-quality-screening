@@ -72,6 +72,36 @@ The Postgres path is configured but **not exercised by the tests** (they use SQL
 5. **Rapid test**: pick farmer, test, result, take a photo (phone camera). **Receipt** from any entry in en/hi/gu.
 6. **Today > Import AMCU CSV** with columns like `Member Code, Qty, Fat %, SNF %, CLR, Amount`.
 
+## Console endpoints (API 0.2.0)
+
+These endpoints feed the web console. Every query is tenant scoped; a cross-tenant id answers 404. The OpenAPI schema
+is the contract: `npm run gen:api` in `console/` builds the TypeScript types from it, and CI fails when the committed
+file is stale. Existing endpoints keep their paths and shapes; they only gained response models.
+
+| Endpoint | Roles | Use |
+|---|---|---|
+| `GET /v1/overview?days=&as_of=` | union_qa | Cases by priority and status, escalations, lab confirmation rate, median hours to resolve, cases per day, needs-attention list |
+| `GET /v1/societies?days=&as_of=` | union_qa | Per society: milk class (supplied or inferred), analyser ids, member farmers, alert rate against its own baseline (the 60 days before the window), last collection |
+| `GET /v1/devices` | union_qa, dcs_secretary, device (own society) | Devices, last sync, max `device_seq`, sequence gaps, hash-chain status |
+| `GET /v1/drift?days=&society_id=` | union_qa, lab | Analyser drift (method M4, `experiments/drift.py`) from AMCU readings against stored reference readings, with the daily bias series |
+| `POST /v1/reference-readings` | lab | Store a lab or plant fat/SNF value for the same milk as one collection record (by society code, farmer code, day and shift). Audited and idempotent by `id` |
+| `GET /v1/reference-readings` | union_qa, lab | Recent reference readings |
+| `POST /v1/screening-runs` | union_qa | Upload one monthly `.xlsx` workbook (10 MiB, name must contain `month of <Month> <Year>`). Answers 202; the engine (`pipeline.py`) runs in a background task |
+| `GET /v1/screening-runs`, `GET /v1/screening-runs/{id}` | union_qa | Run status, rejected rows, review cases, facility clusters, route clusters, common-mode shifts, route table |
+| `GET /v1/farmers/codes` | union_qa, dcs_secretary, device | Farmer ids and codes only (no names, no phones) |
+| `GET /v1/me` | any | Now also lists `enabled_report_providers` (union_qa only; empty for other roles) |
+
+Limits and notes:
+
+- A screening run uses the earlier runs of the same union as history, so baselines build up as in `pipeline.run_pipeline`.
+  The first months give `seed_only` runs without review cases. The same facility and month cannot be run twice.
+- Rows that fail validation are listed with their source row and reason. They are not dropped silently (first 500 stored).
+- A run that was queued or running when the server stopped is marked failed at the next start.
+- `GET /v1/collections` now keeps the newest rows when `limit` cuts the list (it used to keep the oldest).
+- `DCS_CORS_ORIGINS` sets the allowed browser origins. The defaults include the console dev server (`http://localhost:5174`).
+- The engine, drift method and report writer come from the repository packages. They are not in the Docker image yet, so
+  those endpoints answer 503 there (see the Docker note above).
+
 ## Decision layer hook
 
 `DCS_DECISION_BACKEND` (`rule` default, `laya`, `pplx`, `jev`, `off`) annotates new alerts with a suggested priority and next action

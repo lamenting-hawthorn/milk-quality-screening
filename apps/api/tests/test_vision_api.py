@@ -227,6 +227,6 @@ def test_migration_adds_strip_reading_to_an_existing_database(tmp_path):
         db.add(SchemaVersion(version=1))
         db.commit()
     assert "strip_reading" not in {c["name"] for c in inspect(eng).get_columns("rapid_tests")}
-    assert migrate(eng) == 2
+    assert migrate(eng) == 3
     assert "strip_reading" in {c["name"] for c in inspect(eng).get_columns("rapid_tests")}
-    assert migrate(eng) == 2  # idempotent
+    assert migrate(eng) == 3  # idempotent

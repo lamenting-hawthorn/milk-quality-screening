@@ -277,3 +277,51 @@ class Notification(Base):
     body: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(20))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class ReferenceReading(Base):
+    """A lab or plant reference reading for the same milk as one collection record.
+
+    Drift detection (experiments/drift.py, M4) compares the analyser values stored on the record with these
+    values. One row holds at most one reference per record and source."""
+
+    __tablename__ = "reference_readings"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    union_id: Mapped[str] = mapped_column(ForeignKey("unions.id"), index=True)
+    society_id: Mapped[str] = mapped_column(ForeignKey("societies.id"), index=True)
+    device_id: Mapped[str] = mapped_column(ForeignKey("devices.id"))
+    record_id: Mapped[str] = mapped_column(ForeignKey("collection_records.id"), index=True)
+    day: Mapped[date] = mapped_column(Date)
+    source: Mapped[str] = mapped_column(String(10))  # lab | plant
+    ref_fat_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    ref_snf_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    lab_ref: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by_key: Mapped[str] = mapped_column(String(36))
+    received_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    __table_args__ = (UniqueConstraint("record_id", "source"), Index("ix_ref_soc_day", "society_id", "day"))
+
+
+class ScreeningRun(Base):
+    """One run of the society-level screening engine (pipeline.py) on one monthly workbook of one union.
+
+    `month_stats` keeps the compact monthly statistics that later runs use as history, so baselines build up
+    exactly as in pipeline.run_pipeline. `result` holds the JSON that the console shows."""
+
+    __tablename__ = "screening_runs"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    union_id: Mapped[str] = mapped_column(ForeignKey("unions.id"), index=True)
+    status: Mapped[str] = mapped_column(String(10), default="queued")  # queued | running | done | failed
+    filename: Mapped[str] = mapped_column(String(200))
+    facility: Mapped[str] = mapped_column(String(60))
+    file_year: Mapped[int] = mapped_column(Integer)
+    file_month: Mapped[int] = mapped_column(Integer)
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    file_sha256: Mapped[str] = mapped_column(String(64))
+    created_by_key: Mapped[str] = mapped_column(String(36))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    started_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    month_stats: Mapped[list | None] = mapped_column(JSON, nullable=True)

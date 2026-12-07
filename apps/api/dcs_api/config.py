@@ -20,7 +20,9 @@ class Settings:
     # alerts get the deterministic rule mapping and are marked for re-scoring. 0 = never run a model inline.
     decision_budget_s: float = field(default_factory=lambda: float(os.getenv("DCS_DECISION_BUDGET_S", "2.0")))
     cors_origins: list[str] = field(
-        default_factory=lambda: os.getenv("DCS_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",")
+        default_factory=lambda: [o.strip() for o in os.getenv(
+            "DCS_CORS_ORIGINS",
+            "http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174").split(",") if o.strip()]
     )
     max_photo_bytes: int = 5 * 1024 * 1024
     max_batch_records: int = 500
@@ -37,3 +39,6 @@ class Settings:
     vision_config_path: str | None = field(default_factory=lambda: os.getenv("DCS_VISION_CONFIG") or None)
     strip_kit: str = field(default_factory=lambda: os.getenv("DCS_STRIP_KIT", "demo_panel6"))
     vision_max_concurrent: int = 2  # extraction is CPU heavy; extra requests get 429 instead of queueing
+    # Society-level engine uploads (POST /v1/screening-runs): monthly collection workbooks, .xlsx only.
+    max_workbook_bytes: int = field(default_factory=lambda: int(os.getenv("DCS_MAX_WORKBOOK_BYTES", str(10 * 1024 * 1024))))
+    max_workbook_unpacked_bytes: int = 120 * 1024 * 1024  # zip-bomb guard for the unpacked size
