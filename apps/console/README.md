@@ -111,6 +111,16 @@ The look follows a dense, calm, keyboard-first tool style. The design is origina
 - Contrast, labels, focus order and touch targets follow WCAG 2.1 AA.
 - The layout works on a tablet. On a phone the sidebar becomes a drawer.
 
+### Component sources
+
+- BoardUI (`src/components/base`, `application`, `foundations`) gives the dialog, command palette, toast,
+  select, file upload, segmented control, chip, kbd and skeleton. The source is vendored. Lint skips it.
+  Setup on Vite: run `npx boardui@latest init -d src -y`, then `add <names> -d src -y`. Import
+  `src/styles/globals.css` from `src/index.css`. Set `--font-inter` to Geist. Do not install Pro items.
+- shadcn (`src/components/ui`) stays where BoardUI has no part: button, popover pieces and DotMatrix.
+- Hairline (`@lucasmarkes/hairline`) draws the empty-state, error and sign-in figures in `src/components/figure.tsx`.
+  Figures are `aria-hidden` and rest under `prefers-reduced-motion`.
+
 ### DotMatrix
 
 The `DotMatrix` component (`src/components/ui/dot-matrix/`) is the one signature element.
@@ -187,6 +197,12 @@ python3 scripts/screenshots.py http://localhost:4173 docs/screenshots
 The script needs the Python package `playwright` and a Chromium build.
 
 ## Known gaps
+
+- Two token sets exist side by side: the BoardUI semantic tokens and the console tokens in `src/index.css`.
+  Console screens still use the console tokens. Moving them to BoardUI tokens is open work.
+- The side peek is a docked panel, not the BoardUI drawer, because it must not block the list.
+- The BoardUI theme toggle is not used. It keeps its own storage key and has no system mode.
+- The BoardUI file upload shows a simulated progress bar. The file is read locally.
 
 - The API has no endpoints for societies, devices, routes, drift or an overview. Those screens use
   sample data, or values derived from alerts and records.
