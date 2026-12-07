@@ -11,6 +11,7 @@ import { SegmentedControl, SegmentedControlItem } from '@/components/base/segmen
 import { Select as BoardSelect, SelectItem } from '@/components/base/select/select'
 import { Skeleton as BoardSkeleton } from '@/components/base/skeleton/skeleton'
 import { isMac } from '@/lib/hotkeys'
+import { ScrollFade, useScrollFade } from '@/components/foundations/scroll-fade/scroll-fade'
 
 export function Kbd({ children, className }: { children: ReactNode; className?: string }) {
   return <BoardKbd className={className}>{children}</BoardKbd>
@@ -105,20 +106,18 @@ export function Panel({ title, children, className, action }: { title?: string; 
   )
 }
 
-export function Field({ label, children, hint, htmlFor }: { label: string; children: ReactNode; hint?: string; htmlFor?: string }) {
+/** An internal scroll region. The top edge softens once the content scrolls (BoardUI ScrollFade). Keep headers outside it. */
+export function ScrollRegion({ children, className, surface = 'from-background-full', label, regionRef }: { children: ReactNode; className?: string; surface?: string; label?: string; regionRef?: (el: HTMLDivElement | null) => void }) {
+  const { progress, onScroll } = useScrollFade()
   return (
-    <div className="flex flex-col gap-1">
-      <label htmlFor={htmlFor} className="text-caption-1-medium text-text-secondary">
-        {label}
-      </label>
-      {children}
-      {hint && <p className="text-caption-2-regular text-text-secondary">{hint}</p>}
+    <div className="relative min-h-0 flex-1">
+      <ScrollFade progress={progress} surfaceClassName={surface} />
+      <div ref={regionRef} onScroll={onScroll} role={label ? 'region' : undefined} aria-label={label} tabIndex={label ? 0 : undefined} className={cx('h-full overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring', className)}>
+        {children}
+      </div>
     </div>
   )
 }
-
-export const inputClass =
-  't-fast h-8 w-full rounded-md border border-border-button-default bg-background-full px-2.5 text-body-2-regular outline-none placeholder:text-text-tertiary hover:border-foreground/25 focus-visible:border-border-focus-ring focus-visible:ring-2 focus-visible:ring-border-focus-ring disabled:opacity-50'
 
 /** Single-choice switcher. It draws the BoardUI segmented control. */
 export function Segmented<T extends string | number>({ label, value, onChange, options }: { label: string; value: T; onChange: (v: T) => void; options: readonly (readonly [T, string])[] }) {

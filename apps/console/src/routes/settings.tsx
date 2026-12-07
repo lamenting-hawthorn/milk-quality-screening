@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { defaultBaseUrl, storeBaseUrl, useSession, useSessionApi } from '../api/session'
 import { parseBaseUrl } from '../api/client'
-import { Callout, Chip, Field, inputClass, Kbd, PageHeader, Panel, Choice } from '@/components/kit'
+import { Callout, Chip, Kbd, PageHeader, Panel, Choice, ScrollRegion } from '@/components/kit'
+import { Input } from '@/components/form'
 import { Mod } from '@/components/kit'
 import { SHORTCUT_GROUPS } from '@/components/shortcut-sheet'
 import { Button } from '@/components/base/buttons/button'
@@ -21,8 +22,8 @@ export default function Settings() {
   return (
     <div className="flex h-full flex-col">
       <PageHeader title="Settings" />
-      <div className="min-h-0 flex-1 overflow-auto p-4">
-        <div className="mx-auto flex max-w-[760px] flex-col gap-4">
+      <ScrollRegion>
+        <div className="mx-auto flex max-w-[760px] flex-col gap-4 p-4">
           <Panel title="Session">
             <dl className="grid grid-cols-[160px_1fr] gap-y-2 p-3 text-body-2-regular">
               <dt className="text-text-secondary">Role</dt><dd>{ROLE_LABEL[me.role]}</dd>
@@ -34,20 +35,18 @@ export default function Settings() {
           </Panel>
           <Panel title="API address">
             <div className="flex flex-col gap-2 p-3">
-              <Field label="Base URL" htmlFor="set-base" hint={mode === 'demo' ? 'Sample data does not use a server.' : 'Applies at the next sign-in. The page security policy lists the servers that the build allows.'}>
-                <div className="flex gap-2">
-                  <input id="set-base" className={inputClass} value={base} onChange={(e) => { setBase(e.target.value); setSaved(false) }} disabled={mode === 'demo'} aria-invalid={!valid} />
-                  <Button size="small" disabled={!valid || mode === 'demo'} onClick={() => { storeBaseUrl(base); setSaved(true) }}>Save</Button>
-                </div>
-              </Field>
+              <div className="flex items-end gap-2">
+                <Input label="Base URL" className="flex-1" value={base} onChange={(v) => { setBase(v); setSaved(false) }} isDisabled={mode === 'demo'} isInvalid={!valid} hint={mode === 'demo' ? 'Sample data does not use a server.' : 'Applies at the next sign-in. The page security policy lists the servers that the build allows.'} data-testid="settings-base-url" />
+                <Button size="small" disabled={!valid || mode === 'demo'} onClick={() => { storeBaseUrl(base); setSaved(true) }}>Save</Button>
+              </div>
               {!valid && <p role="alert" className="text-caption-1-regular text-status-rose-text">Use https://. http:// is allowed for localhost. Do not put a user name or password in the address.</p>}
               {saved && <p role="status" className="text-caption-1-regular text-status-lime-text">Saved. Sign in again to use it.</p>}
             </div>
           </Panel>
           <Panel title="Appearance and language">
             <div className="grid gap-3 p-3 sm:grid-cols-2">
-              <Field label="Theme" htmlFor="set-theme"><Choice label="Theme" value={theme} onChange={(v) => setTheme(v as ThemePref)} options={[['dark', 'Dark'], ['light', 'Light'], ['system', 'Match the system']]} /></Field>
-              <Field label="Language" htmlFor="set-lang"><Choice label="Language" value={lang} onChange={(v) => setLang(v as Lang)} options={LANGS.map((l) => [l.code, l.label] as const)} /></Field>
+              <div className="flex flex-col gap-1"><span className="text-body-2-medium">Theme</span><Choice label="Theme" value={theme} onChange={(v) => setTheme(v as ThemePref)} options={[['dark', 'Dark'], ['light', 'Light'], ['system', 'Match the system']]} /></div>
+              <div className="flex flex-col gap-1"><span className="text-body-2-medium">Language</span><Choice label="Language" value={lang} onChange={(v) => setLang(v as Lang)} options={LANGS.map((l) => [l.code, l.label] as const)} /></div>
               {current && !current.reviewed && <div className="sm:col-span-2"><Callout tone="warn" title="Draft translation">Only a few strings are translated. A native speaker has not reviewed them. The rest of the console stays in English.</Callout></div>}
             </div>
           </Panel>
@@ -61,7 +60,7 @@ export default function Settings() {
             </div>
           </Panel>
         </div>
-      </div>
+      </ScrollRegion>
     </div>
   )
 }

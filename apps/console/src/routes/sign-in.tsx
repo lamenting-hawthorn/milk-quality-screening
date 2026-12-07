@@ -6,7 +6,8 @@ import { ApiError } from '../api/client'
 import { Button } from '@/components/base/buttons/button'
 import { Dots } from '@/components/dots'
 import { Figure } from '@/components/figure'
-import { Callout, Field, inputClass, Kbd } from '@/components/kit'
+import { Callout, Kbd } from '@/components/kit'
+import { Input, SelectField } from '@/components/form'
 import { homeFor, ROLE_LABEL } from '@/lib/domain'
 import type { Role } from '../api/types'
 
@@ -71,23 +72,18 @@ export default function SignIn() {
             <p className="mt-1 text-body-2-regular text-text-secondary">Use the API key that your union gave you. The key stays in this browser tab and ends when you close it.</p>
           </div>
           <form onSubmit={submitLive} className="flex flex-col gap-3" aria-label="Sign in with an API key">
-            <Field label="API key" htmlFor="api-key">
-              <div className="relative">
-                <input id="api-key" type={show ? 'text' : 'password'} autoComplete="off" spellCheck={false} className={`${inputClass} pr-9 font-mono`} value={key} onChange={(e) => setKey(e.target.value)} placeholder="dcs_union_qa_…" required />
-                <button type="button" onClick={() => setShow((s) => !s)} className="absolute top-0 right-0 grid size-8 place-items-center text-text-secondary hover:text-text-primary" aria-label={show ? 'Hide the key' : 'Show the key'}>
-                  {show ? <RiEyeOffLine className="size-3.5" aria-hidden /> : <RiEyeLine className="size-3.5" aria-hidden />}
-                </button>
-              </div>
-            </Field>
-            <Field label="API address" htmlFor="api-base" hint="https:// only. http:// works for localhost.">
-              <input id="api-base" className={inputClass} value={base} onChange={(e) => setBase(e.target.value)} inputMode="url" autoComplete="off" />
-            </Field>
+            <Input
+              label="API key" type={show ? 'text' : 'password'} autoComplete="off" spellCheck="false" value={key} onChange={setKey} placeholder="dcs_union_qa_…" isRequired data-testid="api-key"
+              trailingIcon={show ? RiEyeOffLine : RiEyeLine}
+              hint={<button type="button" onClick={() => setShow((v) => !v)} className="t-fast min-h-6 text-status-blue-text hover:underline" aria-pressed={show}>{show ? 'Hide the key' : 'Show the key'}</button>}
+            />
+            <Input label="API address" hint="https:// only. http:// works for localhost." value={base} onChange={setBase} inputMode="url" type="url" autoComplete="off" data-testid="api-base" />
             {error && (
               <div role="alert" className="rounded-md border border-status-rose-text/30 bg-status-rose-background px-3 py-2 text-caption-1-regular">
                 {error}
               </div>
             )}
-            <Button type="submit" disabled={busy || !key}>
+            <Button type="submit" disabled={busy || !key} data-testid="sign-in-submit">
               {busy && <RiLoader4Line className="animate-spin" aria-hidden />} Sign in
             </Button>
           </form>
@@ -95,15 +91,7 @@ export default function SignIn() {
             <span className="h-px flex-1 bg-border" /> or <span className="h-px flex-1 bg-border" />
           </div>
           <div className="flex flex-col gap-3">
-            <Field label="View sample data as" htmlFor="demo-role">
-              <select id="demo-role" className={inputClass} value={role} onChange={(e) => setRole(e.target.value as Role)}>
-                {(['union_qa', 'dcs_secretary', 'lab'] as Role[]).map((r) => (
-                  <option key={r} value={r}>
-                    {ROLE_LABEL[r]}
-                  </option>
-                ))}
-              </select>
-            </Field>
+            <SelectField label="View sample data as" value={role} onChange={setRole} options={(['union_qa', 'dcs_secretary', 'lab'] as Role[]).map((r) => [r, ROLE_LABEL[r]] as const)} />
             <Button variant="secondary" onClick={submitDemo} disabled={busy} data-testid="open-demo">
               Explore with sample data
             </Button>

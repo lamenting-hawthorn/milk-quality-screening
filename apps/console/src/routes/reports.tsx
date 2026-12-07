@@ -1,55 +1,52 @@
-import { enabledFromError } from '@/lib/providers'
 import { RiDownloadLine, RiLoader4Line, RiShieldFlashLine } from '@remixicon/react'
 import { useMemo, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router'
 import { useMutation } from '@tanstack/react-query'
-import { useAlerts, useConsoleMeta } from '../api/queries'
+import { useAlerts, useSocieties } from '../api/queries'
 import { useSession } from '../api/session'
-import { ApiError } from '../api/client'
 import type { ReportOut } from '../api/types'
 import { SafeMarkdown } from '@/components/markdown'
-import { Callout, Chip, EmptyState, Field, inputClass, PageHeader, Panel, Segmented } from '@/components/kit'
+import { Checkbox, Input, SelectField } from '@/components/form'
+import { Callout, Chip, EmptyState, PageHeader, Panel, ScrollRegion, Segmented } from '@/components/kit'
 import { Button } from '@/components/base/buttons/button'
 import { caseTitle, shortId } from '@/lib/domain'
 
-const KNOWN_PROVIDERS = [
-  { id: 'template', label: 'Template (no model, nothing leaves the server)', external: false },
-  { id: 'anthropic', label: 'Anthropic (facts go to a third party)', external: true },
-  { id: 'openai-compatible', label: 'OpenAI-compatible endpoint', external: true },
-]
+// The API lists the providers that the server enables (/v1/me). Only these names need a label here.
+const PROVIDER_LABEL: Record<string, { label: string; external: boolean }> = {
+  template: { label: 'Template (no model, nothing leaves the server)', external: false },
+  anthropic: { label: 'Anthropic (facts go to a third party)', external: true },
+  'openai-compatible': { label: 'OpenAI-compatible endpoint', external: true },
+}
+const providerInfo = (id: string) => PROVIDER_LABEL[id] ?? { label: id, external: true }
+/** The month of the person's own calendar, as YYYY-MM. toISOString gives UTC, which is the wrong month near midnight. */
+const localMonth = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
 
 function safeFileName(s: string) {
   return s.replace(/[^a-z0-9_-]+/gi, '-').slice(0, 60)
 }
 
 export default function Reports() {
-  const { client } = useSession()
+  const { client, me } = useSession()
   const [params] = useSearchParams()
   const alerts = useAlerts()
-  const meta = useConsoleMeta()
+  const societies = useSocieties(30)
+  const providers = me.enabled_report_providers
   const [type, setType] = useState<'monthly' | 'case'>(params.get('case') ? 'case' : 'monthly')
-  const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7))
+  const [month, setMonth] = useState(() => localMonth())
   const [societyId, setSocietyId] = useState('')
   const [caseId, setCaseId] = useState(params.get('case') ?? '')
-  const [provider, setProvider] = useState('template')
-  const [allowed, setAllowed] = useState<string[] | null>(null)
+  const [chosen, setChosen] = useState('template')
   const [consent, setConsent] = useState(false)
   const [tab, setTab] = useState<'preview' | 'source' | 'facts' | 'provenance'>('preview')
+  const provider = providers.includes(chosen) ? chosen : (providers[0] ?? '')
 
   const gen = useMutation({
     mutationFn: (): Promise<ReportOut> => type === 'monthly' ? client.monthlyReport({ month, society_id: societyId || null, provider }) : client.caseReport({ alert_id: caseId, provider }),
-    onError: (err) => {
-      if (err instanceof ApiError && err.status === 403) {
-        const list = enabledFromError(err.message)
-        if (list) { setAllowed(list); if (!list.includes(provider)) setProvider(list[0] ?? 'template') }
-      }
-    },
   })
-  const external = KNOWN_PROVIDERS.find((p) => p.id === provider)?.external ?? false
-  const options = KNOWN_PROVIDERS.filter((p) => !allowed || allowed.includes(p.id))
+  const external = providerInfo(provider).external
   const caseOptions = useMemo(() => (alerts.data ?? []).slice(0, 200), [alerts.data])
   const report = gen.data
-  const ready = (type === 'monthly' ? /^\d{4}-(0[1-9]|1[0-2])$/.test(month) : !!caseId) && (!external || consent)
+  const ready = provider !== '' && (type === 'monthly' ? /^\d{4}-(0[1-9]|1[0-2])$/.test(month) : !!caseId) && (!external || consent)
 
   function submit(e: FormEvent) {
     e.preventDefault()
@@ -71,30 +68,22 @@ export default function Reports() {
       <PageHeader title="Reports" sub="Facts come from code. A model, if enabled, only writes the words between them." />
       <div className="grid min-h-0 flex-1 lg:grid-cols-[320px_minmax(0,1fr)]">
         <form onSubmit={submit} className="flex flex-col gap-3 overflow-auto border-b border-separator-border p-4 lg:border-r lg:border-b-0" aria-label="Generate a report">
-          <Field label="Report" htmlFor="rep-type">
-            <select id="rep-type" className={inputClass} value={type} onChange={(e) => setType(e.target.value as 'monthly' | 'case')}>
-              <option value="monthly">Monthly report</option><option value="case">Case summary</option>
-            </select>
-          </Field>
+          <SelectField label="Report" value={type} onChange={setType} options={[['monthly', 'Monthly report'], ['case', 'Case summary']]} />
           {type === 'monthly' ? (
             <>
-              <Field label="Month" htmlFor="rep-month"><input id="rep-month" type="month" className={inputClass} value={month} onChange={(e) => setMonth(e.target.value)} required /></Field>
-              <Field label="Society" htmlFor="rep-soc"><select id="rep-soc" className={inputClass} value={societyId} onChange={(e) => setSocietyId(e.target.value)}><option value="">All societies</option>{(meta.data?.societies ?? []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
+              <Input label="Month" type="month" value={month} onChange={setMonth} isRequired data-testid="report-month" />
+              <SelectField label="Society" value={societyId} onChange={setSocietyId} placeholder="All societies" options={[['', 'All societies'], ...(societies.data?.societies ?? []).map((s) => [s.id, s.name] as const)]} />
             </>
           ) : (
-            <Field label="Case" htmlFor="rep-case"><select id="rep-case" className={inputClass} value={caseId} onChange={(e) => setCaseId(e.target.value)} required><option value="">Choose a case</option>{caseOptions.map((a) => <option key={a.id} value={a.id}>{shortId(a.id)} {caseTitle(a)}</option>)}</select></Field>
+            <SelectField label="Case" value={caseId} onChange={setCaseId} isRequired placeholder="Choose a case" options={caseOptions.map((a) => [a.id, `${shortId(a.id)} ${caseTitle(a)}`] as const)} />
           )}
-          <Field label="Provider" htmlFor="rep-provider" hint={allowed ? `This server enables: ${allowed.join(', ')}.` : 'The server decides which providers work. It refuses the others.'}>
-            <select id="rep-provider" className={inputClass} value={provider} onChange={(e) => { setProvider(e.target.value); setConsent(false) }}>
-              {options.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-            </select>
-          </Field>
+          <SelectField label="Provider" value={provider} onChange={(v) => { setChosen(v); setConsent(false) }} options={providers.map((id) => [id, providerInfo(id).label] as const)} hint={`This server enables: ${providers.join(', ') || 'no provider'}.`} />
           {external && (
             <Callout tone="warn" title="Facts leave the union">
-              <label className="mt-1 flex items-start gap-2"><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5 accent-[var(--color-accent-500)]" /> <span>I know that the selected facts go to a third party. My union allows this.</span></label>
+              <Checkbox isSelected={consent} onChange={setConsent} className="mt-1">I know that the selected facts go to a third party. My union allows this.</Checkbox>
             </Callout>
           )}
-          <Button type="submit" disabled={!ready || gen.isPending}>{gen.isPending && <RiLoader4Line className="animate-spin" aria-hidden />} Generate report</Button>
+          <Button type="submit" disabled={!ready || gen.isPending} data-testid="generate-report">{gen.isPending && <RiLoader4Line className="animate-spin" aria-hidden />} Generate report</Button>
           {gen.error && <div role="alert" className="rounded-md border border-status-rose-text/30 bg-status-rose-background px-3 py-2 text-caption-1-regular">{gen.error.message}</div>}
           <p className="text-caption-2-regular text-text-secondary">The server saves who asked, the provider and the number of facts. It does not save the text.</p>
         </form>
@@ -108,9 +97,9 @@ export default function Reports() {
                 {report.review_status !== 'template' && <Chip tone="warn"><RiShieldFlashLine className="size-3" aria-hidden /> {report.review_status.replaceAll('_', ' ')}</Chip>}
                 <Button size="small" variant="secondary" className="ml-auto" onClick={download} leadingIcon={RiDownloadLine}>Download .md</Button>
               </div>
-              <div className="min-h-0 flex-1 overflow-auto p-4">
-                <div className="mx-auto max-w-[760px]">
-                  {tab === 'preview' && <SafeMarkdown source={report.markdown} />}
+              <ScrollRegion>
+                <div className="mx-auto max-w-[760px] p-4">
+                  {tab === 'preview' && <div data-testid="report-preview"><SafeMarkdown source={report.markdown} /></div>}
                   {tab === 'source' && <pre className="overflow-auto rounded-md border border-separator-border bg-background-primary-default p-3 font-mono text-caption-1-regular whitespace-pre-wrap">{report.markdown}</pre>}
                   {tab === 'facts' && (
                     <Panel title="Facts used in this report">
@@ -128,7 +117,7 @@ export default function Reports() {
                     </Panel>
                   )}
                 </div>
-              </div>
+              </ScrollRegion>
             </>
           )}
         </div>

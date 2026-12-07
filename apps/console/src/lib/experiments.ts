@@ -129,7 +129,7 @@ export type ReadResult = { ok: true; experiment: Experiment } | { ok: true; mark
 
 /** Read one uploaded file. The kind comes from the columns or keys, not from the file name. */
 export function readExperimentFile(name: string, text: string): ReadResult {
-  if (text.length > MAX_FILE_BYTES) return { ok: false, error: 'The file is larger than 5 MB.' }
+  if (new Blob([text]).size > MAX_FILE_BYTES) return { ok: false, error: 'The file is larger than 5 MB.' }
   const lower = name.toLowerCase()
   if (lower.endsWith('.md') || lower.endsWith('.markdown')) return { ok: true, markdown: text, source: name }
   if (lower.endsWith('.json')) {

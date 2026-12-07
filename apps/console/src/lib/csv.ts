@@ -1,4 +1,5 @@
 // Small CSV reader for the files that the experiment tools write. It handles quoted fields.
+// A quote inside an unquoted field is a literal character, as in `5" pipe,x`.
 export function parseCsv(text: string): Record<string, string>[] {
   const rows: string[][] = []
   let row: string[] = []
@@ -10,7 +11,7 @@ export function parseCsv(text: string): Record<string, string>[] {
       if (c === '"' && text[i + 1] === '"') { field += '"'; i++ }
       else if (c === '"') quoted = false
       else field += c
-    } else if (c === '"') quoted = true
+    } else if (c === '"' && field === '') quoted = true // A quote opens quoted mode only at the start of a field.
     else if (c === ',') { row.push(field); field = '' }
     else if (c === '\n' || c === '\r') {
       if (c === '\r' && text[i + 1] === '\n') i++

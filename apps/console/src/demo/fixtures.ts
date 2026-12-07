@@ -7,25 +7,43 @@ import type {
   AuditEntry,
   CollectionRecord,
   DecisionLayer,
-  DeviceInfo,
-  DriftNotice,
   FarmerRef,
   LabResult,
   MilkClass,
   NextAction,
   RapidTest,
   Resolution,
-  RouteCluster,
+  ReferenceReading,
+  RunDetail,
+  RunSummary,
   Sample,
   Severity,
-  SocietyInfo,
 } from '../api/types'
+
+/** A society of the sample union. The API fields (rates, counts) are computed from the rows, as the real API does. */
+export interface DemoSociety {
+  id: string
+  code: string
+  name: string
+  milk_class: MilkClass
+  analyser: string
+  vehicle: string
+}
+export interface DemoDevice {
+  id: string
+  label: string
+  society_id: string
+}
+export interface DemoRun {
+  summary: RunSummary
+  detail: RunDetail
+}
 
 export interface DemoWorld {
   unionId: string
   unionName: string
-  societies: SocietyInfo[]
-  devices: DeviceInfo[]
+  societies: DemoSociety[]
+  devices: DemoDevice[]
   farmers: FarmerRef[]
   alerts: Alert[]
   collections: CollectionRecord[]
@@ -33,8 +51,8 @@ export interface DemoWorld {
   samples: Sample[]
   labResults: LabResult[]
   audit: AuditEntry[]
-  routes: RouteCluster[]
-  drift: DriftNotice[]
+  referenceReadings: ReferenceReading[]
+  runs: DemoRun[]
   chainProblems: Record<string, { chain_index: number; id: string; problem: string }[]>
 }
 
@@ -105,40 +123,32 @@ const uuid = (rnd: () => number) =>
 export function buildDemoWorld(now: Date = new Date()): DemoWorld {
   const rnd = mulberry32(20261207)
   const unionId = 'demo-union'
-  const societies: SocietyInfo[] = SOCIETY_SEED.map((s, i) => ({
+  const societies: DemoSociety[] = SOCIETY_SEED.map((s, i) => ({
     id: `soc-${i + 1}`,
     code: s.code,
     name: s.name,
     milk_class: s.cls,
     analyser: `AMCU-${17 + i * 3}`,
-    route_id: s.route,
-    farmers: 60 + Math.floor(rnd() * 140),
-    records_30d: 0,
+    vehicle: s.route,
   }))
-  const devices: DeviceInfo[] = societies.map((s, i) => ({
-    id: `dev-${i + 1}`,
-    label: `${s.code} collection tablet`,
-    society_id: s.id,
-    last_sync: null,
-    max_seq: null,
-    records: 0,
-  }))
+  const devices: DemoDevice[] = societies.map((s) => ({ id: `dev-${s.id.slice(4)}`, label: `${s.code} collection tablet`, society_id: s.id }))
 
   // Farmers who carry alerts, 6 per society.
   const farmers: FarmerRef[] = []
+  const LANGS = ['en', 'hi', 'gu'] as const
   societies.forEach((s, si) => {
-    for (let k = 0; k < 6; k++) farmers.push({ id: `far-${si + 1}-${k + 1}`, society_id: s.id, code: `F-${pad(100 + si * 37 + k * 11)}` })
+    for (let k = 0; k < 6; k++) farmers.push({ id: `far-${si + 1}-${k + 1}`, society_id: s.id, code: `F-${pad(100 + si * 37 + k * 11)}`, language: LANGS[(si + k) % 3]!, notify_consent: k % 2 === 0 })
   })
 
   // Collections for 45 days, both shifts, for each of these farmers.
   const collections: CollectionRecord[] = []
   const seqByDevice = new Map<string, number>()
   const chainProblems: DemoWorld['chainProblems'] = {}
-  const dayList = Array.from({ length: 45 }, (_, i) => isoDay(now, i - 44))
+  const dayList = Array.from({ length: 100 }, (_, i) => isoDay(now, i - 99))
   const farmerBase = new Map<string, { fat: number; snf: number; clr: number; qty: number }>()
   for (const f of farmers) {
     const soc = societies.find((s) => s.id === f.society_id)!
-    const b = CLASS_BASE[soc.milk_class ?? 'mixed']
+    const b = CLASS_BASE[soc.milk_class]
     farmerBase.set(f.id, {
       fat: b.fat * (0.92 + rnd() * 0.16),
       snf: b.snf * (0.97 + rnd() * 0.06),
@@ -361,13 +371,6 @@ export function buildDemoWorld(now: Date = new Date()): DemoWorld {
   for (const a of alerts) a.events = events.get(a.id)
   alerts.sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : b.score - a.score))
 
-  // Device sync state and chain integrity.
-  for (const d of devices) {
-    const recs = collections.filter((c) => c.device_id === d.id)
-    d.records = recs.length
-    d.max_seq = recs.length ? Math.max(...recs.map((r) => r.device_seq)) : null
-    d.last_sync = recs.length ? recs[recs.length - 1]!.received_at : null
-  }
   // Device 3 lost two records on the way: a gap in the device sequence.
   const gapDev = devices[2]!
   const gapRecs = collections.filter((c) => c.device_id === gapDev.id)
@@ -377,23 +380,89 @@ export function buildDemoWorld(now: Date = new Date()): DemoWorld {
   const badDev = devices[5]!
   const badRec = collections.filter((c) => c.device_id === badDev.id)[220]!
   chainProblems[badDev.id] = [{ chain_index: badRec.chain_index, id: badRec.id, problem: 'record_hash_mismatch' }]
-  // A device that has not synced for three days.
-  devices[6]!.last_sync = `${isoDay(now, -3)}T07:14:00Z`
+  // A device that has not synced for three days: drop its newest records.
+  const staleDev = devices[6]!
+  const staleCut = `${isoDay(now, -3)}T23:59:59Z`
+  for (let i = collections.length - 1; i >= 0; i--) if (collections[i]!.device_id === staleDev.id && collections[i]!.received_at > staleCut) collections.splice(i, 1)
 
-  for (const s of societies) s.records_30d = collections.filter((c) => c.society_id === s.id && c.day >= isoDay(now, -29)).length * 4
-
-  const routes: RouteCluster[] = [
-    { id: 'R-03', label: 'Route R-03', vehicle: 'V3', societies: ['DCS-1041', 'DCS-1042', 'DCS-1057'], pattern: 'route', pct_flagged: 18, note: 'Flag rate is high on the three societies of this vehicle in the last 9 days.' },
-    { id: 'R-07', label: 'Route R-07', vehicle: 'V7', societies: ['DCS-1103', 'DCS-1108'], pattern: 'common_mode', pct_flagged: 9, note: 'A shared drop in fat and SNF on both shifts. The society common mode explains most of it.' },
-    { id: 'F-02', label: 'Chilling centre 2', vehicle: 'V11', societies: ['DCS-1215', 'DCS-1219', 'DCS-1302'], pattern: 'facility', pct_flagged: 6, note: 'No shared pattern above the usual level.' },
-  ]
-  const drift: DriftNotice[] = [
-    { unit: 'DCS-1108 / AMCU-32', metric: 'fat', bias: 0.31, ci_low: 0.22, ci_high: 0.4, detected_on: isoDay(now, -6), threshold: 0.2 },
-    { unit: 'DCS-1215 / AMCU-38', metric: 'snf', bias: -0.37, ci_low: -0.52, ci_high: -0.21, detected_on: isoDay(now, -2), threshold: 0.3 },
-  ]
+  const referenceReadings = buildReferenceReadings(collections, societies, devices, now)
+  const runs = buildRuns(societies, now)
 
   audit.sort((a, b) => (a.at < b.at ? 1 : -1))
   audit.forEach((a, i) => (a.id = audit.length - i))
 
-  return { unionId, unionName: 'Sample Milk Union', societies, devices, farmers, alerts, collections, rapidTests, samples, labResults, audit, routes, drift, chainProblems }
+  return { unionId, unionName: 'Sample Milk Union', societies, devices, farmers, alerts, collections, rapidTests, samples, labResults, audit, referenceReadings, runs, chainProblems }
+}
+
+/** Lab values for the same milk as some collection records. Two analysers drift: DCS-1108 reads fat high, DCS-1215 reads SNF low. */
+function buildReferenceReadings(collections: CollectionRecord[], societies: DemoSociety[], devices: DemoDevice[], now: Date): ReferenceReading[] {
+  const out: ReferenceReading[] = []
+  const plan = [
+    { society: 'DCS-1108', fat: 0.31, snf: 0, from: -22 },
+    { society: 'DCS-1215', fat: 0, snf: -0.37, from: -10 },
+    { society: 'DCS-1041', fat: 0, snf: 0, from: 0 },
+  ]
+  const rnd = mulberry32(777)
+  for (const p of plan) {
+    const soc = societies.find((s) => s.code === p.society)!
+    const dev = devices.find((d) => d.society_id === soc.id)!
+    const codes = [...new Set(collections.filter((c) => c.society_id === soc.id).map((c) => c.farmer_code))].slice(0, 3)
+    for (const rec of collections) {
+      if (rec.society_id !== soc.id || rec.shift !== 'AM' || !codes.includes(rec.farmer_code) || rec.day < isoDay(now, -60)) continue
+      const drifting = rec.day >= isoDay(now, p.from)
+      const noise = () => (rnd() - 0.5) * 0.08
+      out.push({
+        id: `ref-${rec.id.slice(0, 8)}`, society_id: soc.id, society_code: soc.code, record_id: rec.id, day: rec.day, source: 'lab',
+        ref_fat_pct: +(rec.fat_pct - (drifting ? p.fat : 0) + noise()).toFixed(2), ref_snf_pct: +(rec.snf_pct - (drifting ? p.snf : 0) + noise()).toFixed(2),
+        lab_ref: `LAB-${rec.day.slice(5)}`, duplicate: null,
+      })
+    }
+    void dev
+  }
+  return out
+}
+
+/** Three monthly screening runs: two that only build history, and the newest with review cases and clusters. */
+function buildRuns(societies: DemoSociety[], now: Date): DemoRun[] {
+  const months = [-3, -2, -1].map((o) => {
+    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + o, 1))
+    return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, name: d.toLocaleString('en-US', { month: 'long', timeZone: 'UTC' }) }
+  })
+  const dcs = societies.slice(0, 5)
+  return months.map((m, i): DemoRun => {
+    const last = i === months.length - 1
+    const created = new Date(Date.UTC(m.year, m.month, 2, 9, 0, 0)).toISOString()
+    const summary: RunSummary = {
+      id: `run-${i + 1}`, status: 'done', filename: `SampleFacility milk collection for the month of ${m.name} ${m.year}.xlsx`, facility: 'SampleFacility',
+      file_year: m.year, file_month: m.month, size_bytes: 180_000 + i * 9000, created_at: created, started_at: created, finished_at: created, error: null,
+      mode: last ? 'detection' : 'seed_only', rows_seen: 3100, accepted_rows: 3096, rejected_rows: 4, review_case_count: last ? 2 : 0,
+    }
+    const caseBase = { pct_flagged: null, society_id: null, alert_ids: [] as string[], vehicle: null as string | null, next_step: 'Take a lab sample', priority: 'HIGH' }
+    const detail: RunDetail = {
+      ...summary,
+      rejection_counts: { missing_fat: 3, negative_quantity: 1 },
+      methodology_version: 'society-screening-v1', disclaimer: 'A review case is a screening signal. It needs a person to check it.',
+      rejected: [
+        { source_row: 212, reason: 'missing_fat', dcs: dcs[1]!.code, society_name: dcs[1]!.name, date: `${m.year}-${String(m.month).padStart(2, '0')}-04`, shift: 'Morning' },
+        { source_row: 640, reason: 'missing_fat', dcs: dcs[2]!.code, society_name: dcs[2]!.name, date: `${m.year}-${String(m.month).padStart(2, '0')}-09`, shift: 'Evening' },
+        { source_row: 1051, reason: 'negative_quantity', dcs: dcs[0]!.code, society_name: dcs[0]!.name, date: `${m.year}-${String(m.month).padStart(2, '0')}-15`, shift: 'Morning' },
+        { source_row: 2203, reason: 'missing_fat', dcs: dcs[3]!.code, society_name: dcs[3]!.name, date: `${m.year}-${String(m.month).padStart(2, '0')}-21`, shift: 'Morning' },
+      ],
+      rejected_truncated: false,
+      review_cases: last ? [
+        { ...caseBase, case_id: 'RC-0001', scope: 'SOCIETY', pattern: 'SOCIETY_SHIFT', dcs: dcs[3]!.code, society_name: dcs[3]!.name, screening_date: `${m.year}-${String(m.month).padStart(2, '0')}-18`, shift: 'Morning', category: 'LOW_SNF_AND_CLR', societies_affected: 1, pct_flagged: 22, society_id: dcs[3]!.id },
+        { ...caseBase, case_id: 'RC-0002', scope: 'SOCIETY', pattern: 'SOCIETY_SHIFT', dcs: dcs[4]!.code, society_name: dcs[4]!.name, screening_date: `${m.year}-${String(m.month).padStart(2, '0')}-23`, shift: 'Evening', category: 'LOW_FAT', priority: 'MEDIUM', next_step: 'Repeat the reading', societies_affected: 1, pct_flagged: 15 },
+      ] : [],
+      facility_clusters: last ? [{ ...caseBase, case_id: 'RC-F01', scope: 'FACILITY', pattern: 'FACILITY_CLUSTER', dcs: null, society_name: 'SampleFacility', screening_date: `${m.year}-${String(m.month).padStart(2, '0')}-18`, shift: 'Morning', category: 'LOW_SNF_AND_CLR', priority: 'MEDIUM', next_step: 'Check the chilling centre', societies_affected: 3, pct_flagged: 12 }] : [],
+      route_clusters: last ? [{ ...caseBase, case_id: 'RC-R01', scope: 'ROUTE', pattern: 'ROUTE_CLUSTER', dcs: null, society_name: 'Route R-03', screening_date: `${m.year}-${String(m.month).padStart(2, '0')}-12`, shift: 'Morning', category: 'LOW_FAT_AND_SNF', vehicle: 'R-03', priority: 'HIGH', next_step: 'Check the vehicle and the chilling', societies_affected: 3, pct_flagged: 18 }] : [],
+      common_mode_shifts: last ? [{ case_id: 'CM-01', screening_date: `${m.year}-${String(m.month).padStart(2, '0')}-12`, shift: 'Morning', channel: 'snf', direction: 'down', statistic: 4.1, shift_pct: -3.2 }] : [],
+      routes: [...new Set(societies.map((s) => s.vehicle))].map((v) => {
+        const members = societies.filter((s) => s.vehicle === v)
+        const clustered = last && v === 'R-03'
+        return { vehicle: v, societies: members.map((s) => ({ dcs: s.code, society_name: s.name, clustered })), clustered, case_ids: clustered ? ['RC-R01'] : [], pct_flagged: clustered ? 18 : null }
+      }),
+      societies: societies.map((s) => ({ dcs: s.code, society_name: s.name, vehicle: s.vehicle, milk_class: s.milk_class, milk_class_source: 'inferred', records: 380, flagged: s.vehicle === 'R-03' && last ? 18 : 3 })),
+    }
+    return { summary, detail }
+  })
 }

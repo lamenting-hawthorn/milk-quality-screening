@@ -5,7 +5,7 @@ import { useAlert } from '../api/queries'
 import { useCaseActions } from '@/components/action-dialog'
 import { CaseActions, CaseBody, CaseHeaderMeta, PriorityBadge, StatusPicker } from '@/components/case-parts'
 import { EscalatedMark } from '@/components/icons'
-import { Chip, EmptyState, ErrorState, LoadingBlock } from '@/components/kit'
+import { Chip, EmptyState, ErrorState, LoadingBlock, ScrollRegion } from '@/components/kit'
 import { usePaletteCommands } from '@/components/shell'
 import { Button } from '@/components/base/buttons/button'
 import { ApiError } from '../api/client'
@@ -37,7 +37,7 @@ export default function CaseDetail() {
   return (
     <div className="flex h-full flex-col">
       <header className="flex min-h-11 shrink-0 flex-wrap items-center gap-2 border-b border-separator-border px-4 py-1.5">
-        <Link to="/cases" className="t-fast grid size-7 place-items-center rounded-md text-text-secondary hover:bg-background-secondary-hover hover:text-text-primary" aria-label="Back to cases"><RiArrowLeftLine className="size-4" aria-hidden /></Link>
+        <Link to="/cases" className="t-fast grid size-8 place-items-center rounded-md text-text-secondary hover:bg-background-secondary-hover hover:text-text-primary" aria-label="Back to cases"><RiArrowLeftLine className="size-4" aria-hidden /></Link>
         <h1 className="text-body-2-medium">{caseTitle(a)}</h1>
         {isEscalated(a) && <Chip tone="brand"><EscalatedMark className="size-3" /> Escalated to a person</Chip>}
         <div className="ml-auto flex items-center gap-2">
@@ -47,20 +47,20 @@ export default function CaseDetail() {
           )}
         </div>
       </header>
-      <div className="min-h-0 flex-1 overflow-auto">
+      <ScrollRegion>
         <div className="mx-auto flex max-w-[1100px] flex-col gap-4 p-4">
           <div className="flex flex-col gap-2">
             <CaseHeaderMeta alert={a} />
             <div className="flex flex-wrap items-center gap-3 text-caption-1-regular">
               <PriorityBadge alert={a} />
               <Chip>Score {a.score.toFixed(2)}</Chip>
-              {a.resolution && <Chip tone="ok">Resolution: {RESOLUTION_LABEL[a.resolution]}</Chip>}
+              {a.resolution && <Chip tone="ok">Resolution: {(RESOLUTION_LABEL[a.resolution] ?? a.resolution)}</Chip>}
             </div>
             <CaseActions alert={a} />
           </div>
           <CaseBody alert={a} wide />
         </div>
-      </div>
+      </ScrollRegion>
     </div>
   )
 }

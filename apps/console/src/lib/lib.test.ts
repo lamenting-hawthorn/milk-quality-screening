@@ -86,21 +86,81 @@ describe('role rules', () => {
   })
 })
 
-import { computeStats } from './stats'
-import { enabledFromError } from './providers'
+import { confirmField, editField, evaluateSave, isFlagged, loadGate } from './review-gate'
+import { fieldKey, hasImplausibleValue, rowReady, rowsFromExtraction } from './lab-scan'
+import type { Extraction } from '../api/types'
 
-describe('computeStats', () => {
-  it('returns zero values for no cases', () => {
-    const s = computeStats([])
-    expect(s.total).toBe(0)
-    expect(s.confirmation.rate).toBeNull()
-    expect(s.medianHoursToResolve).toBeNull()
+describe('role rules by screen', () => {
+  it('keeps overview, runs and societies for union QA, as the API does', () => {
+    for (const f of ['overview', 'societies', 'runs'] as const) {
+      expect(canUse('union_qa', f)).toBe(true)
+      expect(canUse('dcs_secretary', f)).toBe(false)
+      expect(canUse('lab', f)).toBe(false)
+    }
+  })
+  it('opens farmers and receipts to staff, not to the lab', () => {
+    expect(canUse('dcs_secretary', 'farmers')).toBe(true)
+    expect(canUse('device', 'receipts')).toBe(true)
+    expect(canUse('lab', 'farmers')).toBe(false)
+  })
+  it('sends each role to a screen that it may open', () => {
+    expect(homeFor('dcs_secretary')).toBe('/cases')
+    expect(homeFor('device')).toBe('/cases')
   })
 })
 
-describe('enabledFromError', () => {
-  it('reads the list of enabled providers from the server text', () => {
-    expect(enabledFromError("Provider 'x' is off (enabled: template, anthropic)")).toEqual(['template', 'anthropic'])
-    expect(enabledFromError('Something else')).toBeNull()
+describe('review gate', () => {
+  it('blocks the save while a flagged field is pending', () => {
+    const g = loadGate(['r0:result'])
+    expect(evaluateSave(g, false).check).toBe('unchecked')
+    expect(evaluateSave(confirmField(g, 'r0:result'), false).check).toBe('ok')
+  })
+  it('counts an edit as a look at the field', () => {
+    const g = editField(loadGate(['r0:result']), 'r0:result')
+    expect(isFlagged(g, 'r0:result')).toBe(false)
+  })
+  it('asks for a second save when a value is out of range, and asks again after an edit', () => {
+    const first = evaluateSave(loadGate([]), true)
+    expect(first.check).toBe('range')
+    expect(evaluateSave(first.gate, true).check).toBe('ok')
+    const edited = editField(first.gate, 'r0:result')
+    expect(evaluateSave(edited, true).check).toBe('range')
+  })
+  it('never lets a pending field pass because of an earlier range question', () => {
+    const asked = evaluateSave(loadGate(['r0:test']), true)
+    expect(asked.check).toBe('unchecked')
+  })
+})
+
+describe('lab scan rows', () => {
+  const field = (value: unknown, status: 'ok' | 'review' | 'missing', issues: string[] = []) => ({ value, confidence: 0.9, status, issues })
+  const proposal = {
+    status: 'proposed', requires_confirmation: true, doc_type: 'lab_result', backend: 'test', photo_sha256: 'a'.repeat(64), fields: {}, warnings: [],
+    rows: [{ sample_id: field('S-1', 'ok'), test: field('Urea', 'ok'), result: field(36.9, 'review', ['implausible: outside 0..10']), unit: field('mg', 'ok'), method: field(null, 'missing') }],
+  } as unknown as Extraction
+  it('flags every field that is not clean, and ignores an empty method', () => {
+    const { rows, gate } = rowsFromExtraction(proposal)
+    expect(isFlagged(gate, fieldKey(rows[0]!.key, 'result'))).toBe(true)
+    expect(isFlagged(gate, fieldKey(rows[0]!.key, 'sample_id'))).toBe(false)
+    expect(isFlagged(gate, fieldKey(rows[0]!.key, 'method'))).toBe(false)
+  })
+  it('needs an outcome that a person chooses', () => {
+    const { rows } = rowsFromExtraction(proposal)
+    expect(rowReady(rows[0]!)).toBe(false)
+    expect(rowReady({ ...rows[0]!, outcome: 'within_limits' })).toBe(true)
+  })
+  it('sees a value that the reader called implausible and that nobody changed', () => {
+    const { rows } = rowsFromExtraction(proposal)
+    expect(hasImplausibleValue(rows[0]!)).toBe(true)
+    expect(hasImplausibleValue({ ...rows[0]!, values: { ...rows[0]!.values, result: '3.69' } })).toBe(false)
+  })
+})
+
+describe('csv quote handling', () => {
+  it('treats a quote inside an unquoted field as a literal character', () => {
+    expect(parseCsv('a,b\n5" pipe,x\ny,z\n')).toEqual([{ a: '5" pipe', b: 'x' }, { a: 'y', b: 'z' }])
+  })
+  it('still reads a quoted field with a comma', () => {
+    expect(parseCsv('a,b\n"1,5",x\n')).toEqual([{ a: '1,5', b: 'x' }])
   })
 })

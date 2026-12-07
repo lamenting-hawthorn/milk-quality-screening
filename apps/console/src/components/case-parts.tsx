@@ -2,7 +2,7 @@ import { RiArrowRightUpLine, RiCheckLine, RiCloseLine, RiFlaskLine, RiRestartLin
 import { useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import type { Alert, AlertAction, AlertStatus, AuditEntry, CollectionRecord, LabResult, RapidTest } from '../api/types'
-import { useAudit, useFarmerCodes, useFarmerHistory, useLabResults, useRapidTests, useSocietyName } from '../api/queries'
+import { useAudit, useFarmerCodes, useFarmerHistory, useLabResults, useRapidTestPhoto, useRapidTests, useSocietyName } from '../api/queries'
 import { useSession } from '../api/session'
 import { useCaseActions } from './action-dialog'
 import { EscalatedMark, PriorityIcon, StatusIcon } from './icons'
@@ -97,7 +97,7 @@ export function DecisionCard({ alert }: { alert: Alert }) {
       </Panel>
     )
   }
-  const engineAction = NEXT_ACTION_LABEL[d.engine_next_action]
+  const engineAction = (d.engine_next_action && (NEXT_ACTION_LABEL as Record<string, string>)[d.engine_next_action]) || d.engine_next_action || 'no suggestion'
   return (
     <Panel title="Decision-layer suggestion" action={<span className="text-caption-2-regular text-text-secondary">{d.backend} · {d.model_version}</span>}>
       <div className="flex flex-col gap-3 px-3 py-3">
@@ -131,14 +131,14 @@ export function DecisionCard({ alert }: { alert: Alert }) {
         </dl>
         {(d.lowered || d.engine_priority !== d.priority || d.engine_next_action !== d.next_action) && (
           <p className="text-caption-1-regular text-text-secondary">
-            The engine said {PRIORITY_LABEL[d.engine_priority]} and “{engineAction}”. The layer may lower these within limits. It never raises them.
+            The engine said {PRIORITY_LABEL[d.engine_priority ?? d.priority]} and “{engineAction}”. The layer may lower these within limits. It never raises them.
           </p>
         )}
         <div className="flex flex-wrap gap-1.5">
           {d.degraded && <Chip tone="warn" title="The model failed. The rule mapping answered.">Rule fallback</Chip>}
-          {d.rescore_pending && <Chip tone="warn" title="The model had no time. A later job re-runs it.">Re-score pending</Chip>}
-          {d.rescored && <Chip>Re-scored</Chip>}
-          {d.notes.map((n) => <Chip key={n}>{n.replaceAll('_', ' ')}</Chip>)}
+          {d.rescore_pending === true && <Chip tone="warn" title="The model had no time. A later job re-runs it.">Re-score pending</Chip>}
+          {d.rescored === true && <Chip>Re-scored</Chip>}
+          {(d.notes ?? []).map((n) => <Chip key={n}>{n.replaceAll('_', ' ')}</Chip>)}
           <Chip>{d.policy_version}</Chip>
         </div>
       </div>
@@ -265,7 +265,15 @@ export function LinkedTests({ alert }: { alert: Alert }) {
   )
 }
 
+function RapidTestPhoto({ t }: { t: RapidTest }) {
+  const { url, error } = useRapidTestPhoto(t.id, true)
+  if (error) return <p role="alert" className="text-status-rose-text">The photo did not load: {error.message}</p>
+  if (!url) return <Skeleton className="h-40 w-full max-w-xs" />
+  return <img src={url} alt={`Strip photo of the ${t.analyte} rapid test`} data-testid="rapid-photo" className="max-h-64 w-auto max-w-full rounded-md border border-separator-border object-contain" />
+}
+
 function RapidTestRow({ t }: { t: RapidTest }) {
+  const [showPhoto, setShowPhoto] = useState(false)
   const p = t.proposed_reading
   return (
     <li className="flex flex-col gap-1.5 px-3 py-2.5 text-caption-1-regular">
@@ -277,12 +285,18 @@ function RapidTestRow({ t }: { t: RapidTest }) {
       {p ? (
         <div className="flex flex-wrap items-center gap-2 rounded-md bg-background-secondary-default px-2 py-1.5 text-text-secondary">
           <span>Strip photo, machine proposal: <span className="text-text-primary">{String(p.result ?? 'none')}</span>{typeof p.confidence === 'number' && ` (${pct(p.confidence)} confidence)`}</span>
-          <Chip tone={p.agrees_with_entered_result === false ? 'warn' : 'neutral'}>{agreeText(p.agrees_with_entered_result)}</Chip>
+          <Chip tone={p.agrees_with_entered_result === false ? 'warn' : 'neutral'}>{agreeText(p.agrees_with_entered_result ?? null)}</Chip>
           {p.calibrated === false && <Chip title="No calibration run for this kit yet">Not calibrated</Chip>}
           <span className="basis-full text-caption-2-regular">The proposal never replaces the result that a person entered.</span>
         </div>
       ) : (
         <span className="text-text-secondary">{t.has_photo ? 'A photo is stored. No strip proposal.' : 'No strip photo.'} Kit lot {t.kit_lot ?? 'not recorded'}.</span>
+      )}
+      {t.has_photo && (
+        <div className="flex flex-col items-start gap-1.5">
+          <Button size="xs" variant="secondary" aria-expanded={showPhoto} data-testid="rapid-photo-toggle" onClick={() => setShowPhoto((v) => !v)}>{showPhoto ? 'Hide the photo' : 'Show the photo'}</Button>
+          {showPhoto && <RapidTestPhoto t={t} />}
+        </div>
       )}
     </li>
   )
@@ -331,7 +345,7 @@ export function Timeline({ alert }: { alert: Alert }) {
       eventIds.add(e.at)
       out.push({ key: e.id, at: e.at, title: <>{ACTION_LABEL[e.action]}: <span className="text-text-secondary">{STATUS_LABEL[e.from]} → {STATUS_LABEL[e.to]}</span></>, sub: `${ROLE_LABEL[e.actor_role]}${e.note ? `. ${e.note}` : ''}` })
     }
-    if (alert.resolution) out.push({ key: 'resolution', at: alert.updated_at, title: <>Resolution: {RESOLUTION_LABEL[alert.resolution]}</> })
+    if (alert.resolution) out.push({ key: 'resolution', at: alert.updated_at, title: <>Resolution: {(RESOLUTION_LABEL[alert.resolution] ?? alert.resolution)}</> })
     for (const a of (audit.data ?? []) as AuditEntry[]) {
       if (a.action.startsWith('alert.')) continue // The case events already show these.
       out.push({ key: `audit-${a.id}`, at: a.at, title: a.action.replaceAll('_', ' ').replaceAll('.', ': '), sub: `${ROLE_LABEL[a.actor_role]} · audit log` })

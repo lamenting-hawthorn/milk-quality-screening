@@ -1,13 +1,15 @@
 import { RiArrowDownSLine, RiArrowRightSLine, RiArrowUpDownLine, RiBookmarkLine, RiCloseLine, RiFilterLine, RiSearchLine, RiStackLine } from '@remixicon/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
-import { useAlert, useAlerts, useConsoleMeta, useFarmerCodes, useSocietyName } from '../api/queries'
+import { useAlert, useAlerts, useFarmerCodes, useRouteOf, useSocietyName } from '../api/queries'
 import { useSession } from '../api/session'
 import type { Alert, AlertAction, AlertStatus } from '../api/types'
 import { useCaseActions } from '@/components/action-dialog'
 import { CaseActions, CaseBody, CaseHeaderMeta, OpenCaseLink, PriorityPopover, StatusPicker } from '@/components/case-parts'
 import { EscalatedMark, PriorityIcon, StatusIcon } from '@/components/icons'
-import { Chip, EmptyState, ErrorState, Kbd, LoadingBlock, PageHeader, inputClass } from '@/components/kit'
+import { Chip, EmptyState, ErrorState, Kbd, LoadingBlock, PageHeader, ScrollRegion } from '@/components/kit'
+import { Checkbox, Input } from '@/components/form'
+import { Modal } from '@/components/modal'
 import { Picker, type PickerItem } from '@/components/picker'
 import { usePaletteCommands } from '@/components/shell'
 import { Button } from '@/components/base/buttons/button'
@@ -29,11 +31,14 @@ export default function Cases() {
   const peekId = params.get('peek')
   const alerts = useAlerts()
   const farmers = useFarmerCodes()
-  const meta = useConsoleMeta()
+  const routeOf = useRouteOf()
   const societyName = useSocietyName()
   const { request } = useCaseActions()
   const { saveView } = usePrefs()
   const searchRef = useRef<HTMLInputElement>(null)
+  const [saveOpen, setSaveOpen] = useState(false)
+  const [viewName, setViewName] = useState('')
+  const societyIds = useMemo(() => [...new Set((alerts.data ?? []).map((a) => a.society_id))], [alerts.data])
   const [listEl, setListEl] = useState<HTMLDivElement | null>(null)
   const [cursor, setCursor] = useState<string | null>(null)
   const [selected, setSelected] = useState<Set<string>>(new Set())
@@ -46,9 +51,9 @@ export default function Cases() {
     () => ({
       farmerCode: (a: Alert) => farmers.byId.get(a.farmer_id),
       societyName,
-      routeOf: (id: string) => meta.data?.societies.find((s) => s.id === id)?.route_id ?? null,
+      routeOf,
     }),
-    [farmers.byId, societyName, meta.data],
+    [farmers.byId, societyName, routeOf],
   )
   const filtered = useMemo(() => sortAlerts(filterAlerts(alerts.data ?? [], view, look), view.sort), [alerts.data, view, look])
   const groups = useMemo(() => groupAlerts(filtered, view.group, look), [filtered, view.group, look])
@@ -111,7 +116,7 @@ export default function Cases() {
     { id: 'group-society', group: 'View', label: 'Group by society', run: () => setView({ group: 'society' }) },
     { id: 'group-route', group: 'View', label: 'Group by route', run: () => setView({ group: 'route' }) },
     { id: 'group-none', group: 'View', label: 'Remove grouping', run: () => setView({ group: 'none' }) },
-    { id: 'save-view', group: 'View', label: 'Save this view', run: () => saveView(window.prompt('Name this view') ?? '', viewToParams(view).toString()) },
+    { id: 'save-view', group: 'View', label: 'Save this view', run: () => setSaveOpen(true) },
   ])
 
   const filterCount = view.status.length + view.priority.length + view.society.length + Number(view.escalated) + Number(view.attention)
@@ -122,19 +127,18 @@ export default function Cases() {
       <div className="flex min-w-0 flex-1 flex-col">
         <PageHeader title="Cases" sub={alerts.data ? <span className="num">{filtered.length} of {alerts.data.length}</span> : null}>
           {filterCount > 0 && <Button variant="ghost" size="xs" onClick={() => setParams(new URLSearchParams(), { replace: true })}><RiCloseLine aria-hidden /> Clear filters</Button>}
-          <ViewSelect icon={<RiStackLine className="size-3.5" aria-hidden />} label="Group by" value={view.group} options={GROUP_LABEL} onChange={(v) => setView({ group: v as GroupBy })} />
-          <ViewSelect icon={<RiArrowUpDownLine className="size-3.5" aria-hidden />} label="Sort by" value={view.sort} options={SORT_LABEL} onChange={(v) => setView({ sort: v as SortBy })} />
-          <Button variant="ghost" size="xs" onClick={() => { const name = window.prompt('Name this view'); if (name?.trim()) saveView(name.trim(), viewToParams(view).toString()) }} aria-label="Save this view"><RiBookmarkLine aria-hidden /> <span className="hidden sm:inline">Save view</span></Button>
+          <ViewPicker icon={<RiStackLine className="size-3.5" aria-hidden />} label="Group by" value={view.group} options={GROUP_LABEL} onChange={(v) => setView({ group: v as GroupBy })} />
+          <ViewPicker icon={<RiArrowUpDownLine className="size-3.5" aria-hidden />} label="Sort by" value={view.sort} options={SORT_LABEL} onChange={(v) => setView({ sort: v as SortBy })} />
+          <Button variant="ghost" size="xs" onClick={() => setSaveOpen(true)} aria-label="Save this view"><RiBookmarkLine aria-hidden /> <span className="hidden sm:inline">Save view</span></Button>
         </PageHeader>
         <div className="flex flex-wrap items-center gap-1.5 border-b border-separator-border px-3 py-1.5">
           <div className="relative min-w-[160px] flex-1 sm:max-w-[260px]">
-            <RiSearchLine className="pointer-events-none absolute top-2 left-2 size-3.5 text-text-secondary" aria-hidden />
-            <input ref={searchRef} value={view.q} onChange={(e) => setView({ q: e.target.value })} placeholder="Search cases" aria-label="Search cases" className={cx(inputClass, 'h-7 pl-7 text-caption-1-regular')} />
-            {!view.q && <Kbd className="absolute top-[5px] right-1.5">/</Kbd>}
+            <Input ref={searchRef} size="small" aria-label="Search cases" placeholder="Search cases" value={view.q} onChange={(v) => setView({ q: v })} leadingIcon={RiSearchLine} data-testid="case-search" />
+            {!view.q && <Kbd className="pointer-events-none absolute top-1.5 right-1.5">/</Kbd>}
           </div>
           <FilterButton label="Status" count={view.status.length} items={STATUSES.map((s) => ({ value: s, label: STATUS_LABEL[s], icon: <StatusIcon status={s} />, selected: view.status.includes(s) }))} onToggle={(v) => setView({ status: toggled(view.status, v as AlertStatus) })} />
           <FilterButton label="Priority" count={view.priority.length} items={[5, 4, 3, 2, 1].map((p) => ({ value: String(p), label: PRIORITY_LABEL[p]!, icon: <PriorityIcon priority={p} />, selected: view.priority.includes(p) }))} onToggle={(v) => setView({ priority: toggled(view.priority, Number(v)) })} />
-          <FilterButton label="Society" count={view.society.length} items={(meta.data?.societies ?? []).map((s) => ({ value: s.id, label: s.name, selected: view.society.includes(s.id) }))} onToggle={(v) => setView({ society: toggled(view.society, v) })} />
+          <FilterButton label="Society" count={view.society.length} items={societyIds.map((id) => ({ value: id, label: societyName(id), selected: view.society.includes(id) }))} onToggle={(v) => setView({ society: toggled(view.society, v) })} />
           <Button variant={view.escalated ? 'secondary' : 'ghost'} size="xs" aria-pressed={view.escalated} onClick={() => setView({ escalated: !view.escalated })}><EscalatedMark className="size-3" /> Escalated</Button>
         </div>
         {selected.size > 0 && (
@@ -146,7 +150,7 @@ export default function Cases() {
             <Button size="xs" variant="ghost" onClick={() => setSelected(new Set())}>Clear <Kbd>Esc</Kbd></Button>
           </div>
         )}
-        <div ref={setListEl} className="min-h-0 flex-1 overflow-auto" aria-label="Cases" role="region" tabIndex={-1}>
+        <ScrollRegion regionRef={setListEl} label="Cases">
           {alerts.isLoading ? <LoadingBlock label="Loading cases" rows={10} />
             : alerts.error ? <ErrorState error={alerts.error} onRetry={() => alerts.refetch()} />
             : filtered.length === 0 ? (
@@ -190,7 +194,7 @@ export default function Cases() {
                 ))}
               </div>
             )}
-        </div>
+        </ScrollRegion>
         <footer className="hidden h-8 shrink-0 items-center gap-3 border-t border-separator-border px-3 text-caption-2-regular text-text-secondary md:flex">
           <span><Kbd>j</Kbd> <Kbd>k</Kbd> move</span><span><Kbd>↵</Kbd> peek</span><span><Kbd>o</Kbd> open</span><span><Kbd>s</Kbd> status</span><span><Kbd>x</Kbd> select</span><span><Kbd>?</Kbd> all shortcuts</span>
         </footer>
@@ -199,6 +203,12 @@ export default function Cases() {
       {bulkStatus && (
         <Picker open onOpenChange={setBulkStatus} anchor={listEl} items={STATUSES.map((s) => ({ value: s, label: STATUS_LABEL[s], icon: <StatusIcon status={s} /> }))} placeholder={`Change ${selected.size} cases to`} onSelect={(s) => request(target(), s === 'open' ? 'reopen' : s === 'acknowledged' ? 'acknowledge' : s === 'retest_pending' ? 'request_retest' : s === 'lab_pending' ? 'lab_sample_taken' : 'resolve')} />
       )}
+      <Modal open={saveOpen} onOpenChange={setSaveOpen} title="Save this view" description="The view keeps the filters, the grouping and the sort order. It stays in this browser."
+        footer={<><Button variant="ghost" size="small" onClick={() => setSaveOpen(false)}>Cancel</Button><Button size="small" disabled={viewName.trim() === ''} data-testid="save-view-confirm" onClick={() => { saveView(viewName.trim(), viewToParams(view).toString()); setViewName(''); setSaveOpen(false) }}>Save view</Button></>}>
+        <form onSubmit={(e) => { e.preventDefault(); if (viewName.trim()) { saveView(viewName.trim(), viewToParams(view).toString()); setViewName(''); setSaveOpen(false) } }}>
+          <Input label="Name" value={viewName} onChange={setViewName} maxLength={40} isRequired autoFocus data-testid="save-view-name" />
+        </form>
+      </Modal>
     </div>
   )
 }
@@ -217,15 +227,13 @@ function FilterButton({ label, count, items, onToggle }: { label: string; count:
   )
 }
 
-function ViewSelect({ icon, label, value, options, onChange }: { icon: React.ReactNode; label: string; value: string; options: Record<string, string>; onChange: (v: string) => void }) {
+function ViewPicker({ icon, label, value, options, onChange }: { icon: React.ReactNode; label: string; value: string; options: Record<string, string>; onChange: (v: string) => void }) {
+  const [open, setOpen] = useState(false)
   return (
-    <label className="t-fast relative inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-caption-1-regular text-text-secondary hover:bg-background-secondary-hover max-sm:h-11">
-      {icon}
-      <span className="hidden text-text-secondary sm:inline">{label.replace(' by', '')}:</span>
-      <select value={value} onChange={(e) => onChange(e.target.value)} className="min-h-0 cursor-default appearance-none bg-transparent pr-1 !text-caption-1-regular text-text-primary outline-none" aria-label={label}>
-        {Object.entries(options).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-      </select>
-    </label>
+    <Picker open={open} onOpenChange={setOpen} placeholder={label} onSelect={onChange} items={Object.entries(options).map(([k, v]) => ({ value: k, label: v, selected: k === value }))} align="end"
+      trigger={<>{icon}<span className="hidden text-text-secondary sm:inline">{label.replace(' by', '')}:</span><span className="text-text-primary">{options[value]}</span></>}
+      triggerLabel={`${label}: ${options[value]}`}
+      triggerClassName="t-fast inline-flex h-6 min-w-6 items-center gap-1 rounded-md px-1.5 text-caption-1-regular text-text-secondary hover:bg-background-secondary-hover max-sm:h-11" />
   )
 }
 
@@ -243,15 +251,16 @@ function CaseRow({ alert: a, code, society, isCursor, isPeeked, isSelected, anyS
       ref={setRowEl}
       role="listitem"
       data-case={a.id}
+      data-testid="case-row"
       aria-current={isCursor ? 'true' : undefined}
       onMouseDown={onCursor}
       onDoubleClick={onPeek}
       className={cx('t-fast group relative flex min-h-9 items-center gap-2 border-b border-separator-border px-3 py-1 text-body-2-regular hover:bg-background-secondary-hover', isCursor && 'bg-background-secondary-hover', isPeeked && 'bg-status-blue-background hover:bg-status-blue-background', isSelected && 'bg-status-blue-background')}
     >
       {isCursor && <span className="absolute inset-y-0 left-0 w-[2px] bg-accent-600" aria-hidden />}
-      <span className="relative grid size-5 shrink-0 place-items-center">
-        <input type="checkbox" checked={isSelected} onChange={onToggle} aria-label={`Select case ${shortId(a.id)}`} className={cx('absolute inset-0 m-0 size-4 cursor-default accent-[var(--color-accent-500)] opacity-0 focus-visible:opacity-100 group-hover:opacity-100', (anySelected || isSelected) && 'opacity-100')} />
-        <button className={cx('t-fast grid size-5 place-items-center rounded-sm hover:bg-background-secondary-default', (anySelected || isSelected) && 'invisible group-hover:invisible')} aria-label={`Priority ${PRIORITY_LABEL[p]}. Show priority details`} onClick={(e) => { e.stopPropagation(); onPriorityOpen(true) }} tabIndex={-1}>
+      <span className="relative grid size-6 shrink-0 place-items-center">
+        <Checkbox isSelected={isSelected} onChange={onToggle} aria-label={`Select case ${shortId(a.id)}`} className={cx('absolute inset-0 items-center justify-center opacity-0 focus-within:opacity-100 group-hover:opacity-100', (anySelected || isSelected) && 'opacity-100')} />
+        <button className={cx('t-fast grid size-6 place-items-center rounded-sm hover:bg-background-secondary-default', (anySelected || isSelected) && 'invisible group-hover:invisible')} aria-label={`Priority ${PRIORITY_LABEL[p]}. Show priority details`} onClick={(e) => { e.stopPropagation(); onPriorityOpen(true) }} tabIndex={-1}>
           <PriorityIcon priority={p} />
         </button>
       </span>
@@ -285,7 +294,7 @@ function PeekPanel({ id, fallback, onClose }: { id: string; fallback?: Alert; on
           {alert && <OpenCaseLink id={alert.id} />}
           <button ref={closeRef} onClick={onClose} aria-label="Close the peek panel" className="t-fast grid size-7 place-items-center rounded-md text-text-secondary hover:bg-background-secondary-hover hover:text-text-primary"><RiCloseLine className="size-4" aria-hidden /></button>
         </div>
-        <div className="min-h-0 flex-1 overflow-auto p-3">
+        <ScrollRegion className="p-3">
           {!alert ? (q.error ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : <LoadingBlock rows={5} />) : (
             <div className="flex flex-col gap-3">
               <CaseHeaderMeta alert={alert} showId={false} />
@@ -293,7 +302,7 @@ function PeekPanel({ id, fallback, onClose }: { id: string; fallback?: Alert; on
               <CaseBody alert={alert} />
             </div>
           )}
-        </div>
+        </ScrollRegion>
       </aside>
     </>
   )

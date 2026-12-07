@@ -1,5 +1,5 @@
 // Small i18n layer. English is complete. Hindi and Gujarati hold stubs for review by a native speaker.
-import { createContext, useContext, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { en, type Messages } from './en'
 import { hi } from './hi'
 import { gu } from './gu'
@@ -29,12 +29,16 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     const saved = localStorage.getItem(STORE)
     return saved === 'hi' || saved === 'gu' ? saved : 'en'
   })
+  // All three languages read left to right. The dir attribute stays explicit, so a later right-to-left table needs one change.
+  useEffect(() => {
+    document.documentElement.lang = lang
+    document.documentElement.dir = 'ltr'
+  }, [lang])
   const value = useMemo<I18n>(
     () => ({
       lang,
       setLang: (l) => {
         localStorage.setItem(STORE, l)
-        document.documentElement.lang = l
         setLangState(l)
       },
       t: (key) => translate(lang, key),

@@ -1,12 +1,13 @@
 import { Figure } from '@/components/figure'
 import { FileUpload } from '@/components/base/file-upload/file-upload'
-import { RiCheckboxCircleLine, RiCloseCircleLine, RiFileUploadLine, RiInformationLine, RiQuestionLine } from '@remixicon/react'
-import { useRef, useState, type ChangeEvent } from 'react'
+import { RiCheckboxCircleLine, RiCloseCircleLine, RiInformationLine, RiQuestionLine } from '@remixicon/react'
+import { useState } from 'react'
 import { Area, CartesianGrid, ComposedChart, Legend, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { SAMPLE_M1, SAMPLE_M2, SAMPLE_M4, SAMPLE_M7 } from '../demo/experiment-samples'
 import { useSession } from '../api/session'
 import { SafeMarkdown } from '@/components/markdown'
-import { Callout, Chip, PageHeader, Panel } from '@/components/kit'
+import { Callout, Chip, PageHeader, Panel, ScrollRegion } from '@/components/kit'
+import { FilePickButton } from '@/components/form'
 import { Button } from '@/components/base/buttons/button'
 import { MAX_FILE_BYTES, readExperimentFile, type Check, type CheckStatus, type Experiment } from '@/lib/experiments'
 import { pct } from '@/lib/domain'
@@ -68,7 +69,6 @@ function M1Chart({ e }: { e: Experiment }) {
 
 export default function Experiments() {
   const { mode } = useSession()
-  const input = useRef<HTMLInputElement>(null)
   const [items, setItems] = useState<Experiment[]>([])
   const [docs, setDocs] = useState<{ source: string; markdown: string }[]>([])
   const [errors, setErrors] = useState<string[]>([])
@@ -79,13 +79,9 @@ export default function Experiments() {
     if ('markdown' in r) return setDocs((d) => [...d.filter((x) => x.source !== r.source), { source: r.source, markdown: r.markdown }])
     setItems((list) => [...list.filter((x) => x.kind !== r.experiment.kind), r.experiment].sort((a, b) => a.kind.localeCompare(b.kind)))
   }
-  async function onFiles(e: ChangeEvent<HTMLInputElement>) {
-    setErrors([])
-    for (const f of Array.from(e.target.files ?? [])) {
-      if (f.size > MAX_FILE_BYTES) { setErrors((x) => [...x, `${f.name}: The file is larger than 5 MB.`]); continue }
-      ingest(f.name, await f.text())
-    }
-    e.target.value = ''
+  async function onFile(f: File) {
+    if (f.size > MAX_FILE_BYTES) return setErrors((x) => [...x, `${f.name}: The file is larger than 5 MB.`])
+    ingest(f.name, await f.text())
   }
   const loadSamples = () => {
     setErrors([])
@@ -96,13 +92,12 @@ export default function Experiments() {
     <div className="flex h-full flex-col">
       <PageHeader title="Experiments" sub="M1, M2, M4 and M7 outputs">
         {mode === 'demo' && <Button size="small" variant="secondary" onClick={loadSamples}>Load sample outputs</Button>}
-        <Button size="small" onClick={() => input.current?.click()}><RiFileUploadLine aria-hidden /> Open files</Button>
-        <input ref={input} type="file" accept=".csv,.json,.md,.markdown" multiple className="sr-only" onChange={onFiles} aria-label="Open experiment output files" data-testid="experiment-file" />
+        <FilePickButton label="Open files" accept={['.csv', '.json', '.md', '.markdown']} allowsMultiple onFile={(f) => { setErrors([]); void onFile(f) }} testId="experiment-file" />
       </PageHeader>
-      <div className="min-h-0 flex-1 overflow-auto p-4">
-        <div className="mx-auto flex max-w-[1100px] flex-col gap-4">
+      <ScrollRegion>
+        <div className="mx-auto flex max-w-[1100px] flex-col gap-4 p-4">
           <Callout>Open the files that the tools write: <span className="font-mono text-caption-1-regular">benchmark_results.csv</span> (M1), <span className="font-mono text-caption-1-regular">retrospective_summary.json</span> (M2), <span className="font-mono text-caption-1-regular">drift_results.csv</span> (M4), <span className="font-mono text-caption-1-regular">m7_results.csv</span> (M7), and any <span className="font-mono text-caption-1-regular">.md</span> report. Files are read in this browser. Nothing is uploaded.</Callout>
-          {errors.length > 0 && <div role="alert" className="rounded-md border border-status-rose-text/30 bg-status-rose-background px-3 py-2 text-caption-1-regular">{errors.map((e) => <div key={e}>{e}</div>)}</div>}
+          {errors.length > 0 && <div role="alert" className="rounded-md border border-status-rose-text/30 bg-status-rose-background px-3 py-2 text-caption-1-regular">{errors.map((e, i) => <div key={`${i}:${e}`}>{e}</div>)}</div>}
           {items.length === 0 && docs.length === 0 && (
             <div className="mx-auto w-full max-w-[560px]">
               <Figure name="plot" className="mb-2" />
@@ -124,7 +119,7 @@ export default function Experiments() {
           ))}
           {docs.map((d) => <Panel key={d.source} title={d.source}><div className="px-4 py-3"><SafeMarkdown source={d.markdown} /></div></Panel>)}
         </div>
-      </div>
+      </ScrollRegion>
     </div>
   )
 }

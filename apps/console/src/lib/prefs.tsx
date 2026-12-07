@@ -18,6 +18,8 @@ interface Prefs {
   views: SavedView[]
   saveView: (name: string, query: string) => void
   removeView: (id: string) => void
+  /** Forget the saved views of the person who signs out. */
+  resetUserPrefs: () => void
   sidebarOpen: boolean
   setSidebarOpen: (v: boolean) => void
 }
@@ -74,6 +76,10 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
       views,
       saveView: (name, query) => persist([...views, { id: crypto.randomUUID(), name, query }]),
       removeView: (id) => persist(views.filter((v) => v.id !== id)),
+      resetUserPrefs: () => {
+        localStorage.removeItem(VIEWS_KEY)
+        setViews([])
+      },
       sidebarOpen,
       setSidebarOpen,
     }),

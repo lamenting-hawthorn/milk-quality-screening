@@ -3,13 +3,16 @@ import { ApiClient, ApiError, NetworkError, parseBaseUrl, type FetchLike } from 
 
 const ok = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
+const ME = { role: 'union_qa', union_id: 'u1', society_id: null, society_name: null, device_id: null, enabled_report_providers: ['template'] }
+const ALERT = { id: 'a1', society_id: 's1', farmer_id: 'f1', record_id: 'r1', day: '2026-01-01', shift: 'AM', kind: 'x', status: 'open', severity: 'watch', score: 0.5, details: {}, decision: null, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' }
+
 function make(fetchImpl: FetchLike, onUnauthorized?: () => void) {
   return new ApiClient({ baseUrl: 'https://api.example.org/', apiKey: 'secret-key-123', fetchImpl, onUnauthorized })
 }
 
 describe('ApiClient', () => {
   it('sends the key in a header and never in the URL', async () => {
-    const fetchImpl = vi.fn<FetchLike>().mockResolvedValue(ok({ role: 'union_qa', union_id: 'u1' }))
+    const fetchImpl = vi.fn<FetchLike>().mockResolvedValue(ok(ME))
     await make(fetchImpl).me()
     const [url, init] = fetchImpl.mock.calls[0]!
     expect(url).toBe('https://api.example.org/v1/me')
@@ -58,7 +61,7 @@ describe('ApiClient', () => {
   })
 
   it('sends an action with a new action_id each time', async () => {
-    const fetchImpl = vi.fn<FetchLike>().mockImplementation(() => Promise.resolve(ok({ id: 'x' })))
+    const fetchImpl = vi.fn<FetchLike>().mockImplementation(() => Promise.resolve(ok(ALERT)))
     const client = make(fetchImpl)
     await client.alertAction('case-1', { action: 'acknowledge' })
     await client.alertAction('case-1', { action: 'acknowledge' })
@@ -68,11 +71,35 @@ describe('ApiClient', () => {
     expect(fetchImpl.mock.calls[0]![1]?.method).toBe('POST')
   })
 
-  it('removes names and phones from farmer rows at once', async () => {
-    const fetchImpl = vi.fn<FetchLike>().mockResolvedValue(ok([{ id: 'f1', code: 'F-0001', name: 'A Name', phone: '123' }]))
-    const rows = await make(fetchImpl).farmerRefs()
-    expect(JSON.stringify(rows)).not.toContain('A Name')
-    expect(JSON.stringify(rows)).not.toContain('123')
+  it('reads farmer codes from the codes endpoint, which holds no name and no phone', async () => {
+    const fetchImpl = vi.fn<FetchLike>().mockResolvedValue(ok([{ id: 'f1', society_id: 's1', code: 'F-0001', language: 'hi', notify_consent: true }]))
+    const rows = await make(fetchImpl).farmerCodes()
+    expect(String(fetchImpl.mock.calls[0]![0])).toContain('/v1/farmers/codes')
+    expect(rows).toEqual([{ id: 'f1', society_id: 's1', code: 'F-0001', language: 'hi', notify_consent: true }])
+  })
+})
+
+describe('malformed payloads', () => {
+  it('rejects a /v1/me answer without the provider list', async () => {
+    const fetchImpl = vi.fn<FetchLike>().mockResolvedValue(ok({ ...ME, enabled_report_providers: undefined }))
+    await expect(make(fetchImpl).me()).rejects.toThrow(/unexpected shape/)
+  })
+  it('rejects an alert list with a wrong field', async () => {
+    const fetchImpl = vi.fn<FetchLike>().mockResolvedValue(ok([{ ...ALERT, score: 'high' }]))
+    await expect(make(fetchImpl).alerts()).rejects.toThrow(/unexpected shape/)
+  })
+  it('rejects an answer that is not a list', async () => {
+    const fetchImpl = vi.fn<FetchLike>().mockResolvedValue(ok({ alerts: [] }))
+    await expect(make(fetchImpl).alerts()).rejects.toThrow(/unexpected shape/)
+  })
+})
+
+describe('mid-session 401', () => {
+  it('calls onUnauthorized once and throws an ApiError', async () => {
+    const onUnauthorized = vi.fn()
+    const fetchImpl = vi.fn<FetchLike>().mockResolvedValue(ok({ detail: 'bad key' }, 401))
+    await expect(make(fetchImpl, onUnauthorized).alerts()).rejects.toBeInstanceOf(ApiError)
+    expect(onUnauthorized).toHaveBeenCalledTimes(1)
   })
 })
 

@@ -15,6 +15,9 @@ const Overview = lazy(() => import('./routes/overview'))
 const Cases = lazy(() => import('./routes/cases'))
 const CaseDetail = lazy(() => import('./routes/case-detail'))
 const Societies = lazy(() => import('./routes/societies'))
+const Runs = lazy(() => import('./routes/runs'))
+const Farmers = lazy(() => import('./routes/farmers'))
+const Receipts = lazy(() => import('./routes/receipts'))
 const Lab = lazy(() => import('./routes/lab'))
 const Reports = lazy(() => import('./routes/reports'))
 const Experiments = lazy(() => import('./routes/experiments'))
@@ -80,6 +83,9 @@ export function AppRoutes() {
           <Route path="cases" element={page('inbox', Cases)} />
           <Route path="cases/:id" element={page('inbox', CaseDetail)} />
           <Route path="societies" element={page('societies', Societies)} />
+          <Route path="runs" element={page('runs', Runs)} />
+          <Route path="farmers" element={page('farmers', Farmers)} />
+          <Route path="receipts" element={page('receipts', Receipts)} />
           <Route path="lab" element={page('lab', Lab)} />
           <Route path="reports" element={page('reports', Reports)} />
           <Route path="experiments" element={page('experiments', Experiments)} />

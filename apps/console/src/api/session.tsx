@@ -4,7 +4,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ApiClient, ApiError, parseBaseUrl } from './client'
 import type { Me, Role } from './types'
-import { createDemoBackend, DEMO_KEYS, type DemoBackend } from '../demo/backend'
+import { DEMO_KEYS } from '../demo/keys'
+import type { DemoBackend } from '../demo/backend'
+import { usePrefs } from '@/lib/prefs'
 
 const KEY_STORE = 'console.session.key'
 const MODE_STORE = 'console.session.mode'
@@ -38,8 +40,12 @@ interface SessionApi {
 
 const Ctx = createContext<SessionApi | null>(null)
 let demoSingleton: DemoBackend | null = null
-function demoBackend() {
-  demoSingleton ??= createDemoBackend(new Date(), 40)
+/** The sample world loads on first use, so the live build does not carry it in the first chunk. */
+async function demoBackend() {
+  if (!demoSingleton) {
+    const { createDemoBackend } = await import('../demo/backend')
+    demoSingleton ??= createDemoBackend(new Date(), 40)
+  }
   return demoSingleton
 }
 export function resetDemoBackend() {
@@ -49,18 +55,22 @@ export function resetDemoBackend() {
 export function SessionProvider({ children, queryClient, initial }: { children: ReactNode; queryClient: QueryClient; initial?: Session | null }) {
   const [session, setSession] = useState<Session | null>(initial ?? null)
   const [restored, setRestored] = useState(initial !== undefined)
+  const { resetUserPrefs } = usePrefs()
 
   const signOut = useCallback(() => {
     sessionStorage.removeItem(KEY_STORE)
     sessionStorage.removeItem(MODE_STORE)
     // Remove all cached rows so the next person on this tab cannot see another union's data.
     queryClient.clear()
+    // The API address and the saved case views belong to the person who signed in. The theme and language stay.
+    localStorage.removeItem(BASE_STORE)
+    resetUserPrefs()
     setSession(null)
-  }, [queryClient])
+  }, [queryClient, resetUserPrefs])
 
   const build = useCallback(
     async (mode: Mode, apiKey: string, baseUrl: string): Promise<Session> => {
-      const demo = mode === 'demo' ? demoBackend() : null
+      const demo = mode === 'demo' ? await demoBackend() : null
       let base = baseUrl
       if (mode === 'live') {
         const url = parseBaseUrl(baseUrl)

@@ -40,7 +40,7 @@ export const RESOLUTIONS: { value: Resolution; label: string; hint: string }[] =
   { value: 'inconclusive', label: 'Inconclusive', hint: 'The evidence does not decide.' },
   { value: 'other', label: 'Other', hint: 'Add the reason in the note.' },
 ]
-export const RESOLUTION_LABEL = Object.fromEntries(RESOLUTIONS.map((r) => [r.value, r.label])) as Record<Resolution, string>
+export const RESOLUTION_LABEL: Record<string, string> = Object.fromEntries(RESOLUTIONS.map((r) => [r.value, r.label]))
 
 export const PRIORITY_LABEL: Record<number, string> = { 5: 'Urgent', 4: 'High', 3: 'Medium', 2: 'Low', 1: 'Minimal' }
 export const NEXT_ACTION_LABEL: Record<NextAction, string> = { re_test: 'Re-test', lab_sample: 'Take a lab sample', monitor: 'Monitor' }
@@ -95,12 +95,16 @@ export const shortId = (id: string) => `C-${id.replaceAll('-', '').slice(0, 5).t
 export const needsAttention = (a: Alert) => isActive(a) && (isEscalated(a) || priorityOf(a) >= 4) && a.status !== 'lab_pending'
 
 // ---- Roles. These checks only hide controls. The server decides.
-export type Feature = 'overview' | 'inbox' | 'societies' | 'lab' | 'reports' | 'experiments' | 'devices' | 'settings'
+export type Feature = 'overview' | 'inbox' | 'societies' | 'runs' | 'farmers' | 'receipts' | 'lab' | 'reports' | 'experiments' | 'devices' | 'settings'
 const STAFF: Role[] = ['union_qa', 'dcs_secretary', 'device']
+// The lists follow the role checks of the API (apps/api/dcs_api). The API stays the authority.
 const FEATURE_ROLES: Record<Feature, Role[]> = {
-  overview: STAFF,
+  overview: ['union_qa'],
   inbox: STAFF,
   societies: ['union_qa'],
+  runs: ['union_qa'],
+  farmers: STAFF,
+  receipts: STAFF,
   lab: ['union_qa', 'lab', 'dcs_secretary', 'device'],
   reports: ['union_qa'],
   experiments: ['union_qa'],
@@ -111,6 +115,10 @@ export const canUse = (role: Role, feature: Feature) => FEATURE_ROLES[feature].i
 export const canAct = (role: Role, action: AlertAction) =>
   action === 'reopen' ? role === 'union_qa' : STAFF.includes(role)
 export const canPostLabResult = (role: Role) => role === 'lab'
+/** The API lets a secretary or union QA create a farmer. A bare device key cannot. */
+export const canCreateFarmer = (role: Role) => role === 'union_qa' || role === 'dcs_secretary'
+/** The API lets a secretary or a device send a receipt. Union QA reads receipts only. */
+export const canSendReceipt = (role: Role) => role === 'dcs_secretary' || role === 'device'
 export const ROLE_LABEL: Record<Role, string> = {
   union_qa: 'Union QA',
   dcs_secretary: 'Society secretary',
@@ -118,7 +126,8 @@ export const ROLE_LABEL: Record<Role, string> = {
   device: 'Device',
 }
 export function homeFor(role: Role): string {
-  return canUse(role, 'overview') ? '/' : '/lab'
+  if (canUse(role, 'overview')) return '/'
+  return canUse(role, 'inbox') ? '/cases' : '/lab'
 }
 
 /** Why an action is not possible now. Returns null when it is possible. */

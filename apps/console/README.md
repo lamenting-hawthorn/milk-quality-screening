@@ -148,26 +148,16 @@ This area is High risk: it handles API keys, roles and tenant context.
 - Server text and fixture text are rendered as text. The code does not use `dangerouslySetInnerHTML`.
   Report Markdown goes through `react-markdown` with raw HTML dropped, images not loaded and only
   `https:`, `http:`, `mailto:` and `#` links.
-- Names and phone numbers are removed from farmer rows in the client as soon as they arrive.
+- The console reads farmers from `/v1/farmers/codes`. That path sends codes only, with no name and no phone number.
 - Experiment files are read in the browser. Limits: 5 MB and 50,000 rows. The CSV reader uses
   objects without a prototype.
 
 ### Content Security Policy
 
-`npm run build` adds a `<meta http-equiv="Content-Security-Policy">` tag. The rules are:
+The policy and the other security headers come from `public/_headers`. See `deploy/README.md` for the rules,
+the reasons and the way to send them from your web server.
 
-```
-default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline';
-img-src 'self' data: blob:; font-src 'self';
-connect-src 'self' <API origin> <VITE_CSP_CONNECT_EXTRA>;
-worker-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'
-```
-
-- `worker-src 'self'` is for the DotMatrix bake worker.
-- There are no inline scripts. The theme script is the file `public/theme-init.js`.
-- `style-src` allows inline styles because the charts and the dots set style attributes.
-- A meta tag cannot set `frame-ancestors`. Send that header from your web server:
-  `Content-Security-Policy: frame-ancestors 'none'`. Also send `X-Content-Type-Options: nosniff`.
+- `style-src 'unsafe-inline'` stays because `theme-toggle.tsx` injects a `<style>` element.
 - Set `VITE_API_BASE_URL` at build time. If you do not, the API origin is missing from `connect-src`
   and the browser blocks live requests.
 

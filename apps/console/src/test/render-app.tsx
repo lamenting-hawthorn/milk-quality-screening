@@ -5,7 +5,7 @@ import { AppRoutes } from '@/App'
 import { makeQueryClient, resetDemoBackend, SessionProvider } from '@/api/session'
 import { I18nProvider } from '@/i18n'
 import { PrefsProvider } from '@/lib/prefs'
-import { DEMO_KEYS } from '@/demo/backend'
+import { DEMO_KEYS } from '@/demo/keys'
 import type { Role } from '@/api/types'
 
 export function renderApp(opts: { role?: Role; path?: string } = {}) {

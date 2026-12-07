@@ -9,7 +9,8 @@ import { ACTION_LABEL, actionBlocker, RESOLUTIONS, shortId, STATUS_LABEL, TRANSI
 import { Button } from '@/components/base/buttons/button'
 import { Modal } from './modal'
 import { toast } from '@/components/base/toast/toast'
-import { Callout, Field, inputClass } from './kit'
+import { Callout } from './kit'
+import { Input, SelectField, TextArea } from './form'
 
 interface Pending {
   alerts: Alert[]
@@ -119,25 +120,12 @@ function ActionDialog({ pending, onClose, onDone }: { pending: Pending; onClose:
           </p>
         )}
         {needsResolution && (
-          <Field label="Resolution" htmlFor="resolution">
-            <select id="resolution" className={inputClass} value={resolution} onChange={(e) => setResolution(e.target.value as Resolution)} required>
-              <option value="">Choose a reason</option>
-              {RESOLUTIONS.map((r) => (
-                <option key={r.value} value={r.value}>
-                  {r.label}
-                </option>
-              ))}
-            </select>
-          </Field>
+          <SelectField label="Resolution" value={resolution} onChange={setResolution} isRequired placeholder="Choose a reason" options={RESOLUTIONS.map((r) => [r.value, r.label] as const)} hint={RESOLUTIONS.find((r) => r.value === resolution)?.hint} />
         )}
         {action === 'lab_sample_taken' && single && (
-          <Field label="Sample ID (optional)" htmlFor="sample-id" hint="Leave empty to let the server make one from the date and the case.">
-            <input id="sample-id" className={inputClass} value={sampleId} maxLength={64} onChange={(e) => setSampleId(e.target.value)} autoComplete="off" />
-          </Field>
+          <Input label="Sample ID (optional)" hint="Leave empty to let the server make one from the date and the case." value={sampleId} maxLength={64} onChange={setSampleId} autoComplete="off" data-testid="sample-id" />
         )}
-        <Field label="Note (optional)" htmlFor="note">
-          <textarea id="note" className={`${inputClass} h-20 resize-none py-1.5`} value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} placeholder="Do not write a farmer name or phone number." />
-        </Field>
+        <TextArea label="Note (optional)" value={note} maxLength={1000} onChange={setNote} hint="Do not write a farmer name or phone number." />
         <p className="text-caption-2-regular text-text-secondary">This is saved in the audit log with your role. The server checks that your role may do it.</p>
         {errors.length > 0 && (
           <div role="alert" className="rounded-md border border-status-rose-text/30 bg-status-rose-background px-3 py-2 text-caption-1-regular">
