@@ -1,0 +1,17 @@
+# Security headers for Netlify and Cloudflare Pages. The build copies this file to dist/_headers.
+# __API_ORIGINS__ becomes the origin of VITE_API_BASE_URL (and VITE_CSP_CONNECT_EXTRA) at build time.
+# The same policy goes into a <meta> tag in index.html as a fallback.
+# Keep deploy/nginx.conf.snippet and deploy/Caddyfile.snippet in step with this file.
+# build-tests/headers.test.ts checks that they agree.
+
+/*
+  Content-Security-Policy: default-src 'none'; script-src 'self'; worker-src 'self'; connect-src 'self' __API_ORIGINS__; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: no-referrer
+  Strict-Transport-Security: max-age=63072000; includeSubDomains
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+
+# Files in assets/ have a hash in the name. They never change.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
