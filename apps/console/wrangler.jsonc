@@ -1,0 +1,16 @@
+// Cloudflare Workers deployment for the console. The console is a static site, so this Worker has assets only.
+// Deploy: npm run build && npx wrangler deploy
+// URL: https://milk-console.<your-subdomain>.workers.dev
+// Workers static assets read dist/_headers, so the same security headers apply as on Netlify or Pages.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "milk-console",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application"
+  },
+  "workers_dev": true,
+  "preview_urls": true,
+  "observability": { "enabled": true }
+}

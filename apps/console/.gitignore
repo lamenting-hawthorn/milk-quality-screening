@@ -25,3 +25,4 @@ dist-ssr
 
 # Vitest cache
 .vitest/
+.wrangler
