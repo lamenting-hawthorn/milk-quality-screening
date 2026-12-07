@@ -1,6 +1,8 @@
 // Small CSV reader for the files that the experiment tools write. It handles quoted fields.
 // A quote inside an unquoted field is a literal character, as in `5" pipe,x`.
-export function parseCsv(text: string): Record<string, string>[] {
+export function parseCsv(input: string): Record<string, string>[] {
+  // A byte order mark at the start of the file is not part of the first header.
+  const text = input.charCodeAt(0) === 0xfeff ? input.slice(1) : input
   const rows: string[][] = []
   let row: string[] = []
   let field = ''

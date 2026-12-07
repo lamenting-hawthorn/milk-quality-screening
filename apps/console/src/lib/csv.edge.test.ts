@@ -69,11 +69,9 @@ describe('parseCsv: quotes', () => {
     expect(rows[0]!.a).toBe('open,1\n2,3\n')
     expect(rows[0]!.b).toBe('')
   })
-  // BUG (src/lib/csv.ts, owned by another agent): a quote in the middle of an unquoted field opens
-  // quoted mode. Python csv and most readers keep it as a literal character. Here the field swallows
-  // the next comma and row end, so two rows become one. RFC 4180 calls this input invalid, but the
-  // reader should not lose a row. Expected: two rows, with the literal quote kept.
-  it.fails('keeps a quote in the middle of an unquoted field as a literal character', () => {
+  // Python csv and most readers keep a quote inside an unquoted field as a literal character.
+  // The reader must not join two rows into one.
+  it('keeps a quote in the middle of an unquoted field as a literal character', () => {
     const rows = parseCsv('a,b\n5" pipe,x\ny,z\n')
     expect(rows).toHaveLength(2)
     expect(rows[0]).toMatchObject({ a: '5" pipe', b: 'x' })
