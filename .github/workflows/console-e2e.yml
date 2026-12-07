@@ -1,0 +1,122 @@
+name: Console E2E
+
+# Browser tests for the web console in apps/console.
+#   e2e-live  : real API (fresh SQLite, seeded), real console build, Python Playwright (apps/console/e2e/run.sh)
+#   e2e-smoke : demo-mode console, every route at 390 and 1440 wide (apps/console/e2e/smoke.sh)
+# The job ids start with "e2e-" so that they do not collide with the jobs of console.yml.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/console/**"
+      - "apps/api/**"
+      - "vision/**"
+      - "reports/**"
+      - "decision_layer/**"
+      - "synthetic_data.py"
+      - "pipeline.py"
+      - ".github/workflows/console-e2e.yml"
+  pull_request:
+    paths:
+      - "apps/console/**"
+      - "apps/api/**"
+      - "vision/**"
+      - "reports/**"
+      - "decision_layer/**"
+      - "synthetic_data.py"
+      - "pipeline.py"
+      - ".github/workflows/console-e2e.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: console-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e-live:
+    name: Console E2E (live API)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/console/package-lock.json
+
+      - name: Install Python packages
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[reporting,llm,vision]" -r apps/api/requirements.txt playwright
+
+      - name: Install the browser
+        run: python -m playwright install --with-deps chromium
+
+      - name: Install console packages
+        working-directory: apps/console
+        run: npm ci
+
+      - name: Run the live E2E steps
+        run: apps/console/e2e/run.sh
+
+      - name: Upload screenshots and logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: console-e2e-live-artifacts
+          path: apps/console/e2e/artifacts/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  e2e-smoke:
+    name: Console E2E (smoke, demo mode)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/console/package-lock.json
+
+      - name: Install Playwright
+        run: |
+          python -m pip install --upgrade pip playwright
+          python -m playwright install --with-deps chromium
+
+      - name: Install console packages
+        working-directory: apps/console
+        run: npm ci
+
+      - name: Run the smoke test
+        run: apps/console/e2e/smoke.sh
+
+      - name: Upload screenshots and logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: console-e2e-smoke-artifacts
+          path: apps/console/e2e/artifacts/
+          if-no-files-found: ignore
+          retention-days: 7
