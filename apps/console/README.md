@@ -9,7 +9,7 @@ that needs no server.
 
 ## Run
 
-You need Node 20.19 or later.
+You need Node 22.12 or later. Vitest 5 and Wrangler do not run on Node 20.
 
 ```bash
 cd apps/console
