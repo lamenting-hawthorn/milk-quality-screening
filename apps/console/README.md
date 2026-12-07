@@ -43,8 +43,9 @@ Vite writes these values into the build. Do not put a secret in any of them.
 
 ## Screens and their data
 
-Each screen reads real API data through the generated types in `src/api/schema.d.ts`. The client checks the shape of each
-answer and shows an error when a field has the wrong type. The roles are the ones that the API allows. The UI only hides controls.
+Each screen reads real API data through the generated types in `src/api/schema.d.ts`. The client checks the full shape of the answers of
+`GET /v1/me` and `GET /v1/alerts` and shows an error when a field has the wrong type. The other answers are not checked at run time:
+the generated types check them at compile time. The roles are the ones that the API allows. The UI only hides controls.
 
 | Screen | Roles | Endpoints |
 |---|---|---|
@@ -59,7 +60,7 @@ answer and shows an error when a field has the wrong type. The roles are the one
 | Lab | union QA, lab, secretary, device | `GET /v1/samples`, `GET`/`POST /v1/lab-results`, `POST /v1/extractions` (scan a printout, lab key), `GET /v1/drift`, `GET`/`POST /v1/reference-readings` (post: lab) |
 | Reports | union QA | `POST /v1/reports/case`, `POST /v1/reports/monthly`. The provider list comes from `enabled_report_providers` in `/v1/me` |
 | Experiments | union QA | None. It reads result files from your computer in the browser |
-| Devices and integrity | union QA, secretary, device | `GET /v1/devices`, `GET /v1/devices/{id}/verify-chain`, `GET /v1/audit` |
+| Devices and integrity | union QA, secretary, device | `GET /v1/devices`, `GET /v1/collections/verify-chain?device_id=`, `GET /v1/audit` |
 | Settings | all | None. API address, theme, language and shortcuts |
 
 If the server refuses an action, the console shows the server reason as text.
@@ -93,7 +94,7 @@ So the client code is the same in both modes.
 - The random generator has a fixed seed. The data is the same each time. Dates move with the current day.
 - Sample data has the same shapes as the API. The types from `schema.d.ts` check the fake server, so a change in the API
   breaks the build of the sample data too. `src/demo/analytics.ts` mirrors the maths of `apps/api/dcs_api/analytics.py`.
-- A test (`src/demo`) compares the sample answers with the contract.
+- The contract is checked at compile time through the generated types. There is no run-time contract test for the sample data.
 
 ## Architecture
 
@@ -171,8 +172,9 @@ The policy and the other security headers come from `public/_headers`. See `depl
 the reasons and the way to send them from your web server.
 
 - `style-src 'unsafe-inline'` stays because `theme-toggle.tsx` injects a `<style>` element.
-- Set `VITE_API_BASE_URL` at build time. If you do not, the API origin is missing from `connect-src`
-  and the browser blocks live requests.
+- A production build allows only the page origin (`'self'`), the API origin that was set at build time (`VITE_API_BASE_URL`) and the origins
+  in `VITE_CSP_CONNECT_EXTRA` in `connect-src`. If you do not set `VITE_API_BASE_URL`, the API origin is missing from `connect-src`
+  and the browser blocks live requests. An API address that a person types on the sign-in screen works only if its origin is the same one.
 
 ## Tests
 
