@@ -68,7 +68,7 @@ export default function Lab() {
     <div className="flex h-full flex-col">
       <PageHeader title="Lab" sub={<span className="num">{waiting.length} waiting for a result</span>}>
         <Segmented label="Lab view" value={tab} onChange={setTab} options={tabs} />
-        {isLab && <Button size="small" onClick={() => setOpen(true)} data-testid="lab-record"><RiAddLine aria-hidden /> Record result</Button>}
+        {isLab && <Button size="small" onClick={() => setOpen(true)} data-testid="lab-record"><RiAddLine aria-hidden /> Add a result by hand</Button>}
       </PageHeader>
       <ScrollRegion>
         <div className="mx-auto max-w-[1100px] p-4">

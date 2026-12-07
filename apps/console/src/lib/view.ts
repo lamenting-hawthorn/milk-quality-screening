@@ -123,7 +123,7 @@ export function groupAlerts(alerts: Alert[], by: GroupBy, look: Lookups): Group[
 }
 
 export const BUILTIN_VIEWS = [
-  { id: 'attention', name: 'Needs attention', query: 'attn=1&group=priority' },
+  { id: 'attention', name: 'Attention queue', query: 'attn=1&group=priority' },
   { id: 'escalated', name: 'Escalated to a person', query: 'escalated=1&group=society' },
   { id: 'retest', name: 'Re-tests pending', query: 'status=retest_pending&group=society' },
   { id: 'lab', name: 'Waiting for lab', query: 'status=lab_pending&group=society&sort=day' },
