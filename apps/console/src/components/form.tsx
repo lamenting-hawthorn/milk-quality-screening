@@ -63,9 +63,9 @@ export function Checkbox({ isSelected, onChange, children, isDisabled, 'aria-lab
 }
 
 /** A button that opens the file picker. The file never leaves the browser until a person starts the upload. */
-export function FilePickButton({ label, accept, onFile, isDisabled, testId, allowsMultiple }: { label: string; accept: string[]; onFile: (file: File) => void; isDisabled?: boolean; testId?: string; allowsMultiple?: boolean }) {
+export function FilePickButton({ label, accept, onFile, isDisabled, testId, inputTestId, allowsMultiple }: { inputTestId?: string; label: string; accept: string[]; onFile: (file: File) => void; isDisabled?: boolean; testId?: string; allowsMultiple?: boolean }) {
   return (
-    <FileTrigger acceptedFileTypes={accept} allowsMultiple={allowsMultiple} onSelect={(files) => { for (const f of Array.from(files ?? [])) onFile(f) }}>
+    <FileTrigger data-testid={inputTestId} acceptedFileTypes={accept} allowsMultiple={allowsMultiple} onSelect={(files) => { for (const f of Array.from(files ?? [])) onFile(f) }}>
       <AriaButton
         isDisabled={isDisabled}
         data-testid={testId}

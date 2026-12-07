@@ -83,7 +83,7 @@ export function ScanReview({ onSaved }: { onSaved?: () => void }) {
     <Panel title="Scan a printout" action={<span className="text-caption-2-regular text-text-secondary">The photo goes to the server. The values are proposals.</span>}>
       <div className="flex flex-col gap-3 p-3">
         <div className="flex flex-wrap items-center gap-3">
-          <FilePickButton label="Choose a photo" accept={ACCEPT} onFile={onFile} isDisabled={extract.isPending || saving} testId="lab-scan-button" />
+          <FilePickButton label="Choose a photo" accept={ACCEPT} onFile={onFile} isDisabled={extract.isPending || saving} testId="lab-scan-button" inputTestId="lab-scan-input" />
           {extract.isPending && <span role="status" className="inline-flex items-center gap-1.5 text-caption-1-regular text-text-secondary"><RiLoader4Line className="size-3.5 animate-spin" aria-hidden /> Reading the photo</span>}
         </div>
         {extract.error && <div role="alert" className="rounded-md border border-status-rose-text/30 bg-status-rose-background px-3 py-2 text-caption-1-regular" data-testid="scan-error">{extract.error.message}</div>}

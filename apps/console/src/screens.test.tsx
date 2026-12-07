@@ -24,7 +24,7 @@ describe('new screens read data from the API', () => {
   })
   it('lists screening runs and shows the detail of the first run', async () => {
     renderApp({ path: '/runs' })
-    expect(await screen.findByTestId('run-upload')).toBeInTheDocument()
+    expect(await screen.findByTestId('run-upload-submit')).toBeInTheDocument()
     await screen.findByTestId('run-detail')
   })
   it('lists farmer codes and hides the add button from a secretary-less role', async () => {

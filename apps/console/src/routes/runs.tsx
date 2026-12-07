@@ -29,7 +29,7 @@ export default function Runs() {
   return (
     <div className="flex h-full flex-col">
       <PageHeader title="Screening runs" sub={<span>Upload a monthly workbook. The server screens every row and lists what it did not accept.</span>}>
-        <FilePickButton label="Upload a workbook" accept={ACCEPT} onFile={(f) => upload.mutate(f, { onSuccess: (r) => setParams({ run: r.id }) })} isDisabled={upload.isPending} testId="run-upload" />
+        <FilePickButton label="Upload a workbook" accept={ACCEPT} onFile={(f) => upload.mutate(f, { onSuccess: (r) => setParams({ run: r.id }) })} isDisabled={upload.isPending} testId="run-upload-submit" inputTestId="run-upload-input" />
       </PageHeader>
       <ScrollRegion>
         <div className="mx-auto flex max-w-[1180px] flex-col gap-4 p-4">
