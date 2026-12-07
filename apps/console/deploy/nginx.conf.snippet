@@ -1,0 +1,14 @@
+# Security headers for the console behind nginx.
+# Save as /etc/nginx/snippets/console-headers.conf, then put
+#   include snippets/console-headers.conf;
+# in EACH location block that sends files (nginx drops inherited add_header lines in a block that has its own).
+# Replace __API_ORIGINS__ with the API origin, for example https://api.example.org.
+# Add more origins after it, separated by spaces, only if the console must call them.
+# The policy must match public/_headers. build-tests/headers.test.ts checks this.
+
+add_header Content-Security-Policy "default-src 'none'; script-src 'self'; worker-src 'self'; connect-src 'self' __API_ORIGINS__; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'" always;
+add_header X-Content-Type-Options "nosniff" always;
+add_header X-Frame-Options "DENY" always;
+add_header Referrer-Policy "no-referrer" always;
+add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
+add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()" always;

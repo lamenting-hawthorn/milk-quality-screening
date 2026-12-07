@@ -10,9 +10,12 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:build": "vitest run --config build-tests/vitest.config.ts",
     "typecheck": "tsc -b",
     "gen:api": "node scripts/gen-api.mjs",
-    "check:api-types": "node scripts/gen-api.mjs --check"
+    "check:api-types": "node scripts/gen-api.mjs --check",
+    "e2e": "bash e2e/run.sh",
+    "smoke": "python3 e2e/smoke.py"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
