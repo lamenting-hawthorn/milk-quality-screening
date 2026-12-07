@@ -118,10 +118,10 @@ function phi(z: number) {
   return z >= 0 ? (1 + y) / 2 : (1 - y) / 2
 }
 
-export function drift(world: DemoWorld, p: Scope, days: number, asOf: string, societyId: string | null): Drift {
+export function drift(world: DemoWorld, p: Scope, days: number, asOf: string, societyId: string | null, source: 'lab' | 'plant' = 'lab'): Drift {
   const since = addDays(asOf, -(days - 1))
   const recById = new Map(world.collections.map((c) => [c.id, c]))
-  const pairs = world.referenceReadings.filter((r) => r.day >= since && r.day <= asOf && (societyId === null || r.society_id === societyId) && inScope(p, r.society_id))
+  const pairs = world.referenceReadings.filter((r) => r.day >= since && r.day <= asOf && r.source === source && (societyId === null || r.society_id === societyId) && inScope(p, r.society_id))
   const groups = new Map<string, { society: string; device: string; fat: Map<string, number[]>; snf: Map<string, number[]> }>()
   for (const r of pairs) {
     const rec = recById.get(r.record_id)

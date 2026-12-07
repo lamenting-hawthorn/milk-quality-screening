@@ -200,7 +200,9 @@ export function createDemoBackend(now: Date = new Date(), latencyMs = 0): DemoBa
       if (d === null) return fail(422, 'Input should be between 7 and 365')
       const sid = q.get('society_id')
       if (sid && !world.societies.some((s) => s.id === sid)) return fail(404, 'Not found')
-      return json(analytics.drift(world, p, d, asOf(), sid) satisfies Drift)
+      const source = q.get('source') ?? 'lab'
+      if (source !== 'lab' && source !== 'plant') return fail(422, "Input should be 'lab' or 'plant'")
+      return json(analytics.drift(world, p, d, asOf(), sid, source) satisfies Drift)
     }
 
     // ---- farmers

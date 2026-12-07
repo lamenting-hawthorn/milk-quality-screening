@@ -486,6 +486,8 @@ export interface paths {
         /**
          * Create Screening Run
          * @description Upload one monthly collection workbook. The engine runs after the reply; poll GET /v1/screening-runs/{id}.
+         *
+         *     This is a plain `def`, so the framework runs it in a worker thread: the zip checks do not block the event loop.
          */
         post: operations["create_screening_run_v1_screening_runs_post"];
         delete?: never;
@@ -2214,6 +2216,8 @@ export interface operations {
                 /** @description Last day of the window. Default: today (UTC). Use it for reproducible reports. */
                 as_of?: string | null;
                 society_id?: string | null;
+                /** @description Which reference readings to compare with */
+                source?: "lab" | "plant";
             };
             header?: {
                 "x-api-key"?: string | null;

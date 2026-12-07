@@ -141,10 +141,10 @@ export function useDevices() {
   const scope = useScope()
   return useQuery({ queryKey: [...scope, 'devices'], queryFn: () => client.devices() })
 }
-export function useDrift(days = 90, societyId?: string) {
+export function useDrift(days = 90, societyId?: string, source: 'lab' | 'plant' = 'lab') {
   const { client } = useSession()
   const scope = useScope()
-  return useQuery({ queryKey: [...scope, 'drift', days, societyId ?? 'all'], queryFn: () => client.drift({ days, society_id: societyId }) })
+  return useQuery({ queryKey: [...scope, 'drift', days, societyId ?? 'all', source], queryFn: () => client.drift({ days, society_id: societyId, source }) })
 }
 export function useReferenceReadings() {
   const { client } = useSession()

@@ -223,7 +223,7 @@ export class ApiClient {
   async devices(): Promise<DeviceRow[]> {
     return (await this.json<{ devices: DeviceRow[] }>('/v1/devices')).devices
   }
-  drift(p?: { days?: number; as_of?: string; society_id?: string }) {
+  drift(p?: { days?: number; as_of?: string; society_id?: string; source?: 'lab' | 'plant' }) {
     return this.json<Drift>(`/v1/drift${toQuery(p)}`)
   }
 
