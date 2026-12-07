@@ -388,7 +388,7 @@ export function CaseActions({ alert }: { alert: Alert }) {
         const blocker = actionBlocker(me.role, alert.status, a)
         if (a === 'reopen' && alert.status !== 'resolved') return null
         return (
-          <Button key={a} size="small" variant={a === 'resolve' ? 'primary' : 'secondary'} disabled={!!blocker} title={blocker ?? `${ACTION_LABEL[a]}. You confirm in the next step.`} onClick={() => request([alert], a)}>
+          <Button key={a} size="small" variant={a === 'resolve' ? 'primary' : 'secondary'} disabled={!!blocker} title={blocker ?? `${ACTION_LABEL[a]}. You confirm in the next step.`} onClick={() => request([alert], a)} data-testid={`case-action-${a.replaceAll('_', '-')}`}>
             {ACTION_ICON[a]} {ACTION_LABEL[a]}
           </Button>
         )

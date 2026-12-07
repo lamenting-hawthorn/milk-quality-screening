@@ -43,7 +43,7 @@ export default function CaseDetail() {
         <div className="ml-auto flex items-center gap-2">
           <StatusPicker alert={a} compact={false} open={statusOpen} onOpenChange={setStatusOpen} />
           {canUse(me.role, 'reports') && (
-            <Button variant="ghost" size="small" onClick={() => nav(`/reports?case=${a.id}`)}><RiFileTextLine aria-hidden /> Case summary</Button>
+            <Button variant="ghost" size="small" data-testid="case-summary" onClick={() => nav(`/reports?case=${a.id}`)}><RiFileTextLine aria-hidden /> Case summary</Button>
           )}
         </div>
       </header>

@@ -31,12 +31,12 @@ export function TextArea({ label, hint, value, onChange, maxLength, rows = 3, is
 }
 
 /** A labelled single-choice menu (React Aria Select, drawn by BoardUI). */
-export function SelectField<T extends string>({ label, value, onChange, options, isRequired, isDisabled, placeholder, hint, className }: { label: string; value: T | ''; onChange: (v: T) => void; options: readonly (readonly [T, string])[]; isRequired?: boolean; isDisabled?: boolean; placeholder?: string; hint?: ReactNode; className?: string }) {
+export function SelectField<T extends string>({ label, value, onChange, options, isRequired, isDisabled, placeholder, hint, className, testId }: { testId?: string; label: string; value: T | ''; onChange: (v: T) => void; options: readonly (readonly [T, string])[]; isRequired?: boolean; isDisabled?: boolean; placeholder?: string; hint?: ReactNode; className?: string }) {
   return (
     <div className={cx('flex w-full flex-col gap-1', className)}>
-      <BoardSelect label={label} selectedKey={value === '' ? null : value} onSelectionChange={(key) => key != null && onChange(String(key) as T)} isRequired={isRequired} isDisabled={isDisabled} placeholder={placeholder ?? 'Choose'} className="w-full" triggerClassName="w-full">
+      <BoardSelect label={label} selectedKey={value === '' ? null : value} onSelectionChange={(key) => key != null && onChange(String(key) as T)} isRequired={isRequired} isDisabled={isDisabled} placeholder={placeholder ?? 'Choose'} className="w-full" triggerClassName="w-full" triggerTestId={testId}>
         {options.map(([v, text]) => (
-          <SelectItem key={v} id={v} textValue={text}>
+          <SelectItem key={v} id={v} textValue={text} data-testid={testId ? `${testId}-option-${v}` : undefined}>
             {text}
           </SelectItem>
         ))}

@@ -47,7 +47,7 @@ export default function Receipts() {
       <ScrollRegion>
         <div className="mx-auto flex max-w-[900px] flex-col gap-4 p-4">
           <div className="grid gap-3 sm:grid-cols-3">
-            <Input label="Day" type="date" value={day} onChange={setDay} isRequired data-testid="receipt-day" />
+            <Input label="Day" type="date" value={day} onChange={setDay} isRequired inputTestId="receipt-day" />
             <SelectField label="Farmer code" value={code} onChange={setCode} placeholder="Choose a code" options={[...(farmers.data ?? [])].sort((a, b) => a.code.localeCompare(b.code)).map((f) => [f.code, f.code] as const)} isRequired />
             <SelectField label="Language" value={lang} onChange={setLang} options={LANGS} />
           </div>

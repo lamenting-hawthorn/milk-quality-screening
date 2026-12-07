@@ -62,13 +62,13 @@ function Stat({ label, value }: { label: string; value: string | number }) {
   return <div className="rounded-xl border border-separator-border p-3"><div className="text-caption-1-regular text-text-secondary">{label}</div><div className="num text-title-2-medium">{value}</div></div>
 }
 
-function CaseRows({ title, cases }: { title: string; cases: RunCase[] }) {
+function CaseRows({ title, cases, rowTestId }: { title: string; cases: RunCase[]; rowTestId?: string }) {
   if (cases.length === 0) return null
   return (
     <Panel title={title}>
       <ul className="divide-y divide-separator-border">
         {cases.map((c) => (
-          <li key={c.case_id} className="flex flex-col gap-0.5 px-3 py-2 text-caption-1-regular">
+          <li key={c.case_id} data-testid={rowTestId} className="flex flex-col gap-0.5 px-3 py-2 text-caption-1-regular">
             <div className="flex flex-wrap items-center gap-2"><Chip tone={c.scope === 'SOCIETY' ? 'neutral' : 'warn'}>{c.scope === 'SOCIETY' ? 'Society' : c.scope === 'ROUTE' ? 'Route' : 'Facility'}</Chip><span className="text-body-2-medium">{c.vehicle ?? c.society_name}</span><span className="num text-text-secondary">{c.screening_date}, {c.shift}</span><span className="text-text-secondary">{c.category}</span></div>
             <p className="text-text-secondary">{c.next_step}</p>
           </li>
@@ -84,11 +84,11 @@ function RunView({ run, loading, error, onRetry }: { run: RunDetail | undefined;
   const rejected = run.rejected ?? []
   return (
     <div className="flex min-w-0 flex-col gap-4" data-testid="run-detail" data-status={run.status}>
-      <div className="flex flex-wrap items-center gap-2"><h2 className="text-headline-medium">{run.facility} {monthLabel(run)}</h2><Chip tone={STATUS_TONE[run.status]}>{STATUS_LABEL[run.status]}</Chip>{run.mode === 'seed_only' && <Chip tone="warn" title="The file had too few days to screen. It only builds a baseline.">Baseline only</Chip>}</div>
+      <div className="flex flex-wrap items-center gap-2"><h2 className="text-headline-medium">{run.facility} {monthLabel(run)}</h2><span data-testid="run-status"><Chip tone={STATUS_TONE[run.status]}>{STATUS_LABEL[run.status]}</Chip></span>{run.mode === 'seed_only' && <Chip tone="warn" title="The file had too few days to screen. It only builds a baseline.">Baseline only</Chip>}</div>
       {isRunActive(run.status) && <p role="status" className="inline-flex items-center gap-2 text-body-2-regular text-text-secondary"><RiLoader4Line className="size-4 animate-spin" aria-hidden /> The server is screening this file. This page updates by itself.</p>}
       {run.status === 'failed' && <Callout tone="warn" title="The run failed">{run.error ?? 'The server gave no reason.'}</Callout>}
       {run.status === 'done' && (
-        <>
+        <div className="flex flex-col gap-4" data-testid="run-results">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <Stat label="Rows read" value={run.rows_seen ?? 0} /><Stat label="Rows accepted" value={run.accepted_rows ?? 0} /><Stat label="Rows rejected" value={run.rejected_rows ?? 0} /><Stat label="Cases to review" value={run.review_case_count ?? 0} />
           </div>
@@ -101,7 +101,7 @@ function RunView({ run, loading, error, onRetry }: { run: RunDetail | undefined;
               <ul className="divide-y divide-separator-border">{(run.common_mode_shifts ?? []).map((c) => <li key={c.case_id} className="num px-3 py-2 text-caption-1-regular">{c.screening_date}, {c.shift}: {c.channel ?? 'a channel'} {c.direction ?? 'moved'}{c.shift_pct != null ? ` by ${c.shift_pct}%` : ''} in every society.</li>)}</ul>
             </Panel>
           )}
-          <CaseRows title="Cases for review" cases={run.review_cases ?? []} />
+          <CaseRows title="Cases for review" cases={run.review_cases ?? []} rowTestId="run-review-row" />
           <Panel title="Societies in this file">
             <div className="overflow-x-auto"><table className="w-full min-w-[560px] text-body-2-regular">
               <thead className="border-b border-separator-border text-left text-caption-1-regular text-text-secondary"><tr>{['Society', 'Vehicle', 'Milk class', 'Records', 'Flagged'].map((h, i) => <th key={h} scope="col" className={cx('h-8 px-3 text-body-2-medium', i > 2 && 'text-right')}>{h}</th>)}</tr></thead>
@@ -116,7 +116,7 @@ function RunView({ run, loading, error, onRetry }: { run: RunDetail | undefined;
               </table></div>
             )}
           </Panel>
-        </>
+        </div>
       )}
     </div>
   )

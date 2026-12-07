@@ -3,9 +3,9 @@
 import type { ReactNode } from 'react'
 import { Modal as BoardModal, ModalBody, ModalFooter, ModalHeader, type ModalSize } from '@/components/base/modal/modal'
 
-export function Modal({ open, onOpenChange, title, description, children, size = 'md', footer }: { open: boolean; onOpenChange: (v: boolean) => void; title: string; description?: ReactNode; children: ReactNode; size?: ModalSize; footer?: ReactNode }) {
+export function Modal({ open, onOpenChange, title, description, children, size = 'md', footer, testId }: { testId?: string; open: boolean; onOpenChange: (v: boolean) => void; title: string; description?: ReactNode; children: ReactNode; size?: ModalSize; footer?: ReactNode }) {
   return (
-    <BoardModal isOpen={open} onOpenChange={onOpenChange} size={size}>
+    <BoardModal isOpen={open} onOpenChange={onOpenChange} size={size} data-testid={testId}>
       <ModalHeader title={title} description={description} />
       <ModalBody>{children}</ModalBody>
       {footer && <ModalFooter>{footer}</ModalFooter>}

@@ -106,6 +106,7 @@ export default function Devices() {
 
 function Row({ d, report, busy, stale, onVerify, onSelect, active }: { d: DeviceRow; report?: CheckResult; busy: boolean; stale: boolean; onVerify: () => void; onSelect: () => void; active: boolean }) {
   const gaps = report && 'missing_device_seqs' in report ? report.missing_device_seqs.length : d.missing_seq_count
+  const intact = report && 'ok' in report ? report.ok : d.chain.ok
   return (
     <tr className={cx('t-fast border-b border-separator-border hover:bg-background-secondary-hover', active && 'bg-background-secondary-hover')} data-testid="device-row">
       <td className="h-9 px-3 text-body-2-medium">{d.label}</td>
@@ -114,9 +115,13 @@ function Row({ d, report, busy, stale, onVerify, onSelect, active }: { d: Device
       <td className="num px-3">{d.max_device_seq ?? '—'}</td>
       <td className="num px-3">{d.records}</td>
       <td className="px-3">{busy ? <RiLoader4Line className="size-3.5 animate-spin text-text-secondary" aria-label="Checking" /> : report && 'error' in report ? <Chip tone="warn">Could not check</Chip> : (
-        <span className="inline-flex gap-1.5"><Chip tone={(report && 'ok' in report ? report.ok : d.chain.ok) ? 'ok' : 'bad'}>{(report && 'ok' in report ? report.ok : d.chain.ok) ? 'Intact' : 'Failed'}</Chip>{gaps > 0 && <Chip tone="warn">{gaps} missing</Chip>}</span>
+        <span className="inline-flex gap-1.5">
+          {/* The test id marks a verdict from a check that ran now. Before that, the chip shows the state at the last sync. */}
+          <span data-testid={report ? 'chain-result' : undefined} data-ok={String(intact)}><Chip tone={intact ? 'ok' : 'bad'}>{intact ? 'Intact' : 'Failed'}</Chip></span>
+          {gaps > 0 && <Chip tone="warn">{gaps} missing</Chip>}
+        </span>
       )}</td>
-      <td className="px-3 text-right whitespace-nowrap"><Button size="xs" variant="ghost" data-testid="verify-chain" onClick={onVerify} disabled={busy}>Verify</Button>{report && <Button size="xs" variant="ghost" onClick={onSelect}>Details</Button>}</td>
+      <td className="px-3 text-right whitespace-nowrap"><Button size="xs" variant="ghost" data-testid="device-verify" onClick={onVerify} disabled={busy}>Verify</Button>{report && <Button size="xs" variant="ghost" onClick={onSelect}>Details</Button>}</td>
     </tr>
   )
 }

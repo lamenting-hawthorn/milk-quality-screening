@@ -54,7 +54,7 @@ warning and `/v1/extractions` is unavailable until the build context is the repo
 ### Web console
 
 ```bash
-cd apps/console && npm ci && npm run dev   # Vite picks the next free port
+cd apps/console && npm ci && npm run dev -- --port 5174 --strictPort   # the PWA uses 5173
 ```
 
 The API allows only the origins in `DCS_CORS_ORIGINS`. Add the console origin to it (for example `http://localhost:5174`).
@@ -88,7 +88,7 @@ file is stale. Existing endpoints keep their paths and shapes; they only gained 
 | `GET /v1/reference-readings` | union_qa, lab | Recent reference readings |
 | `POST /v1/screening-runs` | union_qa | Upload one monthly `.xlsx` workbook (10 MiB, name must contain `month of <Month> <Year>`). Answers 202; the engine (`pipeline.py`) runs in a background task |
 | `GET /v1/screening-runs`, `GET /v1/screening-runs/{id}` | union_qa | Run status, rejected rows, review cases, facility clusters, route clusters, common-mode shifts, route table |
-| `GET /v1/farmers/codes` | union_qa, dcs_secretary, device | Farmer ids and codes only (no names, no phones) |
+| `GET /v1/farmers/codes` | union_qa, dcs_secretary, device | Farmer ids, codes, language and message consent. No names, no phones |
 | `GET /v1/me` | any | Now also lists `enabled_report_providers` (union_qa only; empty for other roles) |
 
 Limits and notes:

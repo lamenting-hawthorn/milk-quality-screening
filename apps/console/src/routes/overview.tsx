@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { useDrift, useLatestRun, useOverview, useSocieties } from '../api/queries'
 import type { AttentionItem } from '../api/types'
@@ -11,11 +11,11 @@ import { ago, PRIORITY_LABEL, REASON_SHORT, shortId, STATUS_LABEL, STATUSES, pct
 const PERIODS = [7, 14, 30] as const
 const HERO_LATTICE = { cols: 56, rows: 7, mask: 'rect' } as const
 
-function Kpi({ label, value, count, sub, to }: { label: string; value?: string; count?: number; sub?: string; to?: string }) {
+function Kpi({ label, value, count, sub, to, testId }: { label: string; value?: string; count?: number; sub?: ReactNode; to?: string; testId?: string }) {
   const body = (
     <div className="flex h-full flex-col gap-0.5 p-3">
       <div className="text-caption-1-regular text-text-secondary">{label}</div>
-      <div className="num text-title-1-medium">{count !== undefined ? <CountUp value={count} /> : value}</div>
+      <div className="num text-title-1-medium" data-testid={testId}>{count !== undefined ? <CountUp value={count} /> : value}</div>
       {sub && <div className="text-caption-2-regular text-text-secondary">{sub}</div>}
     </div>
   )
@@ -55,15 +55,15 @@ export default function Overview() {
             <div className="max-w-md">
               <h2 className="text-headline-medium">Screening activity</h2>
               <p className="mt-1 text-body-2-regular text-text-secondary">
-                <span className="num text-text-primary" data-testid="total-cases">{o.total_cases}</span> cases in {period} days. <span className="num text-text-primary">{o.needs_attention_count}</span> need attention and <span className="num text-text-primary">{o.escalations}</span> wait for a person. A signal is not proof.
+                <span className="num text-text-primary">{o.total_cases}</span> cases in {period} days. <span className="num text-text-primary">{o.needs_attention_count}</span> need attention and <span className="num text-text-primary">{o.escalations}</span> wait for a person. A signal is not proof.
               </p>
             </div>
             <Dots pattern="wave" lattice={HERO_LATTICE} size={63} color="var(--color-accent-500)" value={activity} className="max-w-full shrink-0 overflow-hidden" />
           </section>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-            <Kpi label="Cases in period" count={o.total_cases} sub={`${o.active_cases} still open`} to="/cases" />
-            <Kpi label="Needs attention" count={o.needs_attention_count} sub="High or urgent, or escalated" to="/cases?attn=1&group=priority" />
-            <Kpi label="Escalated to a person" count={o.escalations} sub="Layer was not sure" to="/cases?escalated=1" />
+            <Kpi label="Cases in period" count={o.total_cases} testId="overview-total-cases" sub={<><span data-testid="overview-active-cases">{o.active_cases}</span> still open</>} to="/cases" />
+            <Kpi label="Needs attention" count={o.needs_attention_count} testId="overview-needs-attention" sub="High or urgent, or escalated" to="/cases?attn=1&group=priority" />
+            <Kpi label="Escalated to a person" count={o.escalations} testId="overview-escalations" sub="Layer was not sure" to="/cases?escalated=1" />
             <Kpi label="Lab confirmation rate" value={o.lab_confirmation.rate === null ? '—' : pct(o.lab_confirmation.rate)} sub={o.lab_confirmation.resolved_with_sample ? `${o.lab_confirmation.resolved_with_sample} resolved with a lab sample` : 'No resolved case has a lab sample yet'} />
             <Kpi label="Median time to resolve" value={hours === null ? '—' : hours < 48 ? `${Math.round(hours)} h` : `${(hours / 24).toFixed(1)} d`} sub="Flag to resolution" />
           </div>

@@ -86,6 +86,7 @@ function ActionDialog({ pending, onClose, onDone }: { pending: Pending; onClose:
   return (
     <Modal
       open
+      testId="confirm-dialog"
       onOpenChange={(o) => !o && !busy && onClose()}
       title={single ? `${label}: ${shortId(eligible[0]!.id)}` : `${label}: ${eligible.length} cases`}
       description={CONFIRM_HELP[action]}
@@ -120,10 +121,10 @@ function ActionDialog({ pending, onClose, onDone }: { pending: Pending; onClose:
           </p>
         )}
         {needsResolution && (
-          <SelectField label="Resolution" value={resolution} onChange={setResolution} isRequired placeholder="Choose a reason" options={RESOLUTIONS.map((r) => [r.value, r.label] as const)} hint={RESOLUTIONS.find((r) => r.value === resolution)?.hint} />
+          <SelectField testId="resolution-select" label="Resolution" value={resolution} onChange={setResolution} isRequired placeholder="Choose a reason" options={RESOLUTIONS.map((r) => [r.value, r.label] as const)} hint={RESOLUTIONS.find((r) => r.value === resolution)?.hint} />
         )}
         {action === 'lab_sample_taken' && single && (
-          <Input label="Sample ID (optional)" hint="Leave empty to let the server make one from the date and the case." value={sampleId} maxLength={64} onChange={setSampleId} autoComplete="off" data-testid="sample-id" />
+          <Input label="Sample ID (optional)" hint="Leave empty to let the server make one from the date and the case." value={sampleId} maxLength={64} onChange={setSampleId} autoComplete="off" inputTestId="sample-id" />
         )}
         <TextArea label="Note (optional)" value={note} maxLength={1000} onChange={setNote} hint="Do not write a farmer name or phone number." />
         <p className="text-caption-2-regular text-text-secondary">This is saved in the audit log with your role. The server checks that your role may do it.</p>

@@ -133,7 +133,7 @@ export default function Cases() {
         </PageHeader>
         <div className="flex flex-wrap items-center gap-1.5 border-b border-separator-border px-3 py-1.5">
           <div className="relative min-w-[160px] flex-1 sm:max-w-[260px]">
-            <Input ref={searchRef} size="small" aria-label="Search cases" placeholder="Search cases" value={view.q} onChange={(v) => setView({ q: v })} leadingIcon={RiSearchLine} data-testid="case-search" />
+            <Input ref={searchRef} size="small" aria-label="Search cases" placeholder="Search cases" value={view.q} onChange={(v) => setView({ q: v })} leadingIcon={RiSearchLine} inputTestId="case-search" />
             {!view.q && <Kbd className="pointer-events-none absolute top-1.5 right-1.5">/</Kbd>}
           </div>
           <FilterButton label="Status" count={view.status.length} items={STATUSES.map((s) => ({ value: s, label: STATUS_LABEL[s], icon: <StatusIcon status={s} />, selected: view.status.includes(s) }))} onToggle={(v) => setView({ status: toggled(view.status, v as AlertStatus) })} />
@@ -206,7 +206,7 @@ export default function Cases() {
       <Modal open={saveOpen} onOpenChange={setSaveOpen} title="Save this view" description="The view keeps the filters, the grouping and the sort order. It stays in this browser."
         footer={<><Button variant="ghost" size="small" onClick={() => setSaveOpen(false)}>Cancel</Button><Button size="small" disabled={viewName.trim() === ''} data-testid="save-view-confirm" onClick={() => { saveView(viewName.trim(), viewToParams(view).toString()); setViewName(''); setSaveOpen(false) }}>Save view</Button></>}>
         <form onSubmit={(e) => { e.preventDefault(); if (viewName.trim()) { saveView(viewName.trim(), viewToParams(view).toString()); setViewName(''); setSaveOpen(false) } }}>
-          <Input label="Name" value={viewName} onChange={setViewName} maxLength={40} isRequired autoFocus data-testid="save-view-name" />
+          <Input label="Name" value={viewName} onChange={setViewName} maxLength={40} isRequired autoFocus inputTestId="save-view-name" />
         </form>
       </Modal>
     </div>

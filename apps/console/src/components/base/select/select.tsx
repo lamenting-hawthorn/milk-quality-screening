@@ -76,6 +76,8 @@ export interface SelectProps<T extends object>
   /** Trigger width. Defaults to hug content; the compact menu is at least as wide as the trigger. */
   className?: string;
   triggerClassName?: string;
+  /** A `data-testid` for the trigger button. */
+  triggerTestId?: string;
   /** Classes for the open popover (e.g. constrain its width). */
   popoverClassName?: string;
   /** `md` (default) or `sm` for compact/dense contexts (e.g. compact tables). */
@@ -94,6 +96,7 @@ export function Select<T extends object>({
   label,
   className,
   triggerClassName,
+  triggerTestId,
   popoverClassName,
   size = "md",
   variant = "compact",
@@ -132,6 +135,7 @@ export function Select<T extends object>({
           {label ? <Label isRequired={isRequired}>{label}</Label> : null}
           <AriaButton
             ref={triggerRef}
+            data-testid={triggerTestId}
             className={cx(
               "flex w-full cursor-pointer items-center justify-between rounded-2lg",
               "border border-border-button-default bg-background-primary-default shadow-xs",

@@ -83,12 +83,12 @@ export function ScanReview({ onSaved }: { onSaved?: () => void }) {
     <Panel title="Scan a printout" action={<span className="text-caption-2-regular text-text-secondary">The photo goes to the server. The values are proposals.</span>}>
       <div className="flex flex-col gap-3 p-3">
         <div className="flex flex-wrap items-center gap-3">
-          <FilePickButton label="Choose a photo" accept={ACCEPT} onFile={onFile} isDisabled={extract.isPending || saving} testId="scan-upload" />
+          <FilePickButton label="Choose a photo" accept={ACCEPT} onFile={onFile} isDisabled={extract.isPending || saving} testId="lab-scan-button" />
           {extract.isPending && <span role="status" className="inline-flex items-center gap-1.5 text-caption-1-regular text-text-secondary"><RiLoader4Line className="size-3.5 animate-spin" aria-hidden /> Reading the photo</span>}
         </div>
         {extract.error && <div role="alert" className="rounded-md border border-status-rose-text/30 bg-status-rose-background px-3 py-2 text-caption-1-regular" data-testid="scan-error">{extract.error.message}</div>}
         {proposal && (
-          <div className="flex flex-col gap-3" data-testid="scan-result">
+          <div className="flex flex-col gap-3" data-testid="lab-extraction">
             <Callout tone="warn" title="Proposed values. Nothing is saved yet.">{proposal.disclaimer ?? 'A person must check each value.'} Confirm or edit each marked field. Choose the outcome for each row.</Callout>
             {(proposal.warnings ?? []).map((w) => <p key={w} className="text-caption-1-regular text-status-orange-text">{w}</p>)}
             {rows.length === 0 && <p className="text-body-2-regular text-text-secondary">The reader found no result row in this photo. Try a flatter, sharper photo.</p>}
@@ -104,19 +104,19 @@ export function ScanReview({ onSaved }: { onSaved?: () => void }) {
                     return (
                       <div key={name} className="flex flex-col gap-1" data-field={key} data-flagged={flagged ? 'true' : 'false'}>
                         <Input size="small" label={SCAN_FIELD_LABEL[name]} value={r.values[name]} onChange={(v) => edit(r, name, v)} isDisabled={!r.include} isInvalid={flagged} hint={p?.issues?.length ? p.issues.join(', ').replaceAll('_', ' ') : p ? `Read at ${Math.round(p.confidence * 100)}%` : 'Not found'} />
-                        {flagged && r.include && <Button size="xs" variant="secondary" leadingIcon={RiCheckLine} data-testid="scan-confirm-field" onClick={() => { setGate((g) => confirmField(g, key)); setNotice(null) }}>This is correct</Button>}
+                        {flagged && r.include && <Button size="xs" variant="secondary" leadingIcon={RiCheckLine} data-testid="field-confirm" onClick={() => { setGate((g) => confirmField(g, key)); setNotice(null) }}>This is correct</Button>}
                       </div>
                     )
                   })}
                 </div>
-                <SelectField label="Outcome" className="max-w-xs" value={r.outcome} onChange={(v) => patch(r.key, (x) => ({ ...x, outcome: v }))} options={OUTCOMES} isRequired isDisabled={!r.include} hint="The printout does not say. You choose." />
+                <SelectField label="Outcome" className="max-w-xs" value={r.outcome} onChange={(v) => patch(r.key, (x) => ({ ...x, outcome: v }))} options={OUTCOMES} isRequired isDisabled={!r.include} hint="The printout does not say. You choose." testId="lab-outcome" />
                 {errors[r.key] && <p role="alert" className="text-caption-1-regular text-status-rose-text">{errors[r.key]}</p>}
               </fieldset>
             ))}
             {notice === 'unchecked' && <div role="alert" className="rounded-md border border-status-orange-text/30 bg-status-orange-background px-3 py-2 text-caption-1-regular" data-testid="scan-unchecked">{pending.length} marked {pending.length === 1 ? 'field is' : 'fields are'} not checked. Confirm or edit each one, then save.</div>}
             {notice === 'range' && <div role="alert" className="rounded-md border border-status-orange-text/30 bg-status-orange-background px-3 py-2 text-caption-1-regular" data-testid="scan-range">A value is outside the normal range and you left it as read. Check it. Press Save again to keep it.</div>}
             <div className="flex flex-wrap items-center gap-3">
-              <Button size="small" onClick={() => void save()} disabled={saving || readyRows.length === 0} data-testid="scan-save">{saving ? <RiLoader4Line className="animate-spin" aria-hidden /> : <RiSaveLine aria-hidden />} Save {readyRows.length} {readyRows.length === 1 ? 'result' : 'results'}</Button>
+              <Button size="small" onClick={() => void save()} disabled={saving || readyRows.length === 0} data-testid="lab-save">{saving ? <RiLoader4Line className="animate-spin" aria-hidden /> : <RiSaveLine aria-hidden />} Save {readyRows.length} {readyRows.length === 1 ? 'result' : 'results'}</Button>
               {chosen.length > readyRows.length && <Chip tone="warn">{chosen.length - readyRows.length} row needs a sample, a test and an outcome</Chip>}
             </div>
           </div>

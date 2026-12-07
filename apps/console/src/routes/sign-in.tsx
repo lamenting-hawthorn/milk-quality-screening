@@ -50,7 +50,7 @@ export default function SignIn() {
   }
 
   return (
-    <div className="grid h-full overflow-auto lg:grid-cols-[minmax(0,1fr)_minmax(420px,520px)]">
+    <main className="grid h-full overflow-auto lg:grid-cols-[minmax(0,1fr)_minmax(420px,520px)]">
       <section className="relative hidden flex-col justify-between overflow-hidden border-r border-separator-border bg-background-secondary-default p-10 lg:flex" aria-hidden>
         <div className="flex items-center gap-2 text-body-2-medium">
           <Dots pattern="orbit" size={20} lattice="circle" /> Milk quality console
@@ -73,13 +73,13 @@ export default function SignIn() {
           </div>
           <form onSubmit={submitLive} className="flex flex-col gap-3" aria-label="Sign in with an API key">
             <Input
-              label="API key" type={show ? 'text' : 'password'} autoComplete="off" spellCheck="false" value={key} onChange={setKey} placeholder="dcs_union_qa_…" isRequired data-testid="api-key"
+              label="API key" type={show ? 'text' : 'password'} autoComplete="off" spellCheck="false" value={key} onChange={setKey} placeholder="dcs_union_qa_…" isRequired inputTestId="sign-in-key"
               trailingIcon={show ? RiEyeOffLine : RiEyeLine}
               hint={<button type="button" onClick={() => setShow((v) => !v)} className="t-fast min-h-6 text-status-blue-text hover:underline" aria-pressed={show}>{show ? 'Hide the key' : 'Show the key'}</button>}
             />
-            <Input label="API address" hint="https:// only. http:// works for localhost." value={base} onChange={setBase} inputMode="url" type="url" autoComplete="off" data-testid="api-base" />
+            <Input label="API address" hint="https:// only. http:// works for localhost." value={base} onChange={setBase} inputMode="url" type="url" autoComplete="off" inputTestId="sign-in-base" />
             {error && (
-              <div role="alert" className="rounded-md border border-status-rose-text/30 bg-status-rose-background px-3 py-2 text-caption-1-regular">
+              <div role="alert" data-testid="sign-in-error" className="rounded-md border border-status-rose-text/30 bg-status-rose-background px-3 py-2 text-caption-1-regular">
                 {error}
               </div>
             )}
@@ -101,6 +101,6 @@ export default function SignIn() {
           </div>
         </div>
       </section>
-    </div>
+    </main>
   )
 }

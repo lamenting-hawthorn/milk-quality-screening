@@ -63,7 +63,7 @@ export default function Farmers() {
         <form onSubmit={(e) => void submit(e)} className="flex flex-col gap-3" aria-label="Add a farmer">
           {needsSociety && <SelectField label="Society" value={form.society} onChange={(v) => setForm({ ...form, society: v })} options={(societies.data?.societies ?? []).map((s) => [s.id, s.name] as const)} isRequired />}
           <div className="grid gap-3 sm:grid-cols-2">
-            <Input label="Code" value={form.code} onChange={(v) => setForm({ ...form, code: v })} maxLength={32} isRequired autoComplete="off" data-testid="farmer-code" />
+            <Input label="Code" value={form.code} onChange={(v) => setForm({ ...form, code: v })} maxLength={32} isRequired autoComplete="off" inputTestId="farmer-code" />
             <Input label="Name" value={form.name} onChange={(v) => setForm({ ...form, name: v })} maxLength={120} isRequired autoComplete="off" />
             <Input label="Phone (optional)" type="tel" value={form.phone} onChange={(v) => setForm({ ...form, phone: v })} maxLength={20} autoComplete="off" />
             <SelectField label="Language of messages" value={form.language} onChange={(v) => setForm({ ...form, language: v })} options={LANG_OPTIONS} />

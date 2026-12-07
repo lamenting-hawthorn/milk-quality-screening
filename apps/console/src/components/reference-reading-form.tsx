@@ -30,11 +30,11 @@ export function ReferenceReadingForm() {
   return (
     <Panel title="Add a reference reading" action={<span className="text-caption-2-regular text-text-secondary">For milk that a society device also measured.</span>}>
       <form onSubmit={(e) => void submit(e)} className="grid gap-3 p-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Add a reference reading">
-        <Input label="Society code" value={f.society_code} onChange={(v) => set('society_code', v)} isRequired autoComplete="off" data-testid="ref-society" />
-        <Input label="Farmer code" value={f.farmer_code} onChange={(v) => set('farmer_code', v)} isRequired autoComplete="off" data-testid="ref-farmer" />
+        <Input label="Society code" value={f.society_code} onChange={(v) => set('society_code', v)} isRequired autoComplete="off" inputTestId="ref-society" />
+        <Input label="Farmer code" value={f.farmer_code} onChange={(v) => set('farmer_code', v)} isRequired autoComplete="off" inputTestId="ref-farmer" />
         <Input label="Day" type="date" value={f.day} onChange={(v) => set('day', v)} isRequired />
         <SelectField label="Shift" value={f.shift} onChange={(v) => set('shift', v)} options={[['AM', 'Morning'], ['PM', 'Evening']]} />
-        <Input label="Fat (%)" type="number" inputMode="decimal" value={f.fat} onChange={(v) => set('fat', v)} isInvalid={!validPct(f.fat)} data-testid="ref-fat" />
+        <Input label="Fat (%)" type="number" inputMode="decimal" value={f.fat} onChange={(v) => set('fat', v)} isInvalid={!validPct(f.fat)} inputTestId="ref-fat" />
         <Input label="SNF (%)" type="number" inputMode="decimal" value={f.snf} onChange={(v) => set('snf', v)} isInvalid={!validPct(f.snf)} />
         <SelectField label="Source" value={f.source} onChange={(v) => set('source', v)} options={[['lab', 'Laboratory'], ['plant', 'Plant']]} />
         <Input label="Lab reference" value={f.lab_ref} onChange={(v) => set('lab_ref', v)} maxLength={80} />

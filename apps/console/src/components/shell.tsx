@@ -25,18 +25,19 @@ interface NavItem {
   label: keyof Messages
   icon: ComponentType<{ className?: string }>
   seq: string
+  testId: string
 }
 const NAV: NavItem[] = [
-  { feature: 'overview', to: '/', label: 'nav.overview', icon: RiDashboardLine, seq: 'g o' },
-  { feature: 'inbox', to: '/cases', label: 'nav.inbox', icon: RiInboxLine, seq: 'g c' },
-  { feature: 'societies', to: '/societies', label: 'nav.societies', icon: RiBuilding2Line, seq: 'g s' },
-  { feature: 'runs', to: '/runs', label: 'nav.runs', icon: RiFileUploadLine, seq: 'g u' },
-  { feature: 'farmers', to: '/farmers', label: 'nav.farmers', icon: RiGroupLine, seq: 'g f' },
-  { feature: 'receipts', to: '/receipts', label: 'nav.receipts', icon: RiBillLine, seq: 'g b' },
-  { feature: 'lab', to: '/lab', label: 'nav.lab', icon: RiFlaskLine, seq: 'g l' },
-  { feature: 'reports', to: '/reports', label: 'nav.reports', icon: RiFileTextLine, seq: 'g r' },
-  { feature: 'experiments', to: '/experiments', label: 'nav.experiments', icon: RiMicroscopeLine, seq: 'g e' },
-  { feature: 'devices', to: '/devices', label: 'nav.devices', icon: RiShieldCheckLine, seq: 'g d' },
+  { feature: 'overview', to: '/', label: 'nav.overview', icon: RiDashboardLine, seq: 'g o', testId: 'nav-overview' },
+  { feature: 'inbox', to: '/cases', label: 'nav.inbox', icon: RiInboxLine, seq: 'g c', testId: 'nav-cases' },
+  { feature: 'societies', to: '/societies', label: 'nav.societies', icon: RiBuilding2Line, seq: 'g s', testId: 'nav-societies' },
+  { feature: 'runs', to: '/runs', label: 'nav.runs', icon: RiFileUploadLine, seq: 'g u', testId: 'nav-runs' },
+  { feature: 'farmers', to: '/farmers', label: 'nav.farmers', icon: RiGroupLine, seq: 'g f', testId: 'nav-farmers' },
+  { feature: 'receipts', to: '/receipts', label: 'nav.receipts', icon: RiBillLine, seq: 'g b', testId: 'nav-receipts' },
+  { feature: 'lab', to: '/lab', label: 'nav.lab', icon: RiFlaskLine, seq: 'g l', testId: 'nav-lab' },
+  { feature: 'reports', to: '/reports', label: 'nav.reports', icon: RiFileTextLine, seq: 'g r', testId: 'nav-reports' },
+  { feature: 'experiments', to: '/experiments', label: 'nav.experiments', icon: RiMicroscopeLine, seq: 'g e', testId: 'nav-experiments' },
+  { feature: 'devices', to: '/devices', label: 'nav.devices', icon: RiShieldCheckLine, seq: 'g d', testId: 'nav-devices' },
 ]
 
 // ---- Extra commands that a page adds to the palette while it is open.
@@ -194,6 +195,7 @@ function SidebarContent({ rail = false }: { rail?: boolean }) {
               <NavLink
                 to={n.to}
                 end={n.to === '/'}
+                data-testid={n.testId}
                 className={({ isActive }) =>
                   cx('t-fast group flex h-8 items-center gap-2 rounded-md px-2 text-body-2-regular text-text-secondary hover:bg-background-secondary-hover hover:text-text-primary max-md:h-11', railCenter, isActive && 'bg-background-secondary-hover text-text-primary')
                 }
@@ -251,7 +253,7 @@ function SidebarContent({ rail = false }: { rail?: boolean }) {
         <div className={cx('flex items-center gap-2 px-2 py-1 text-caption-1-regular text-text-secondary', rail && 'max-lg:flex-col')} role="status" data-testid="server-status" data-state={serverState}>
           <Dots pattern="heartbeat" size={16} lattice="circle" paused={serverState !== 'ok'} color={serverState === 'ok' ? 'var(--color-accent-500)' : 'var(--color-status-orange-text)'} />
           <span className={hideText} title={health.data ? `Server ${health.data.version}. Scorer ${health.data.scorer}. Decision layer ${health.data.decision_backend}.` : undefined}>{SERVER_LABEL[serverState]}</span>
-          <button onClick={signOut} className="t-fast ml-auto grid size-6 place-items-center rounded hover:bg-background-secondary-hover hover:text-text-primary max-md:size-11 max-lg:ml-0" aria-label="Sign out">
+          <button data-testid="sign-out" onClick={signOut} className="t-fast ml-auto grid size-6 place-items-center rounded hover:bg-background-secondary-hover hover:text-text-primary max-md:size-11 max-lg:ml-0" aria-label="Sign out">
             <RiLogoutBoxRLine className="size-3.5" aria-hidden />
           </button>
         </div>

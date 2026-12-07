@@ -71,7 +71,7 @@ export default function Reports() {
           <SelectField label="Report" value={type} onChange={setType} options={[['monthly', 'Monthly report'], ['case', 'Case summary']]} />
           {type === 'monthly' ? (
             <>
-              <Input label="Month" type="month" value={month} onChange={setMonth} isRequired data-testid="report-month" />
+              <Input label="Month" type="month" value={month} onChange={setMonth} isRequired inputTestId="report-month" />
               <SelectField label="Society" value={societyId} onChange={setSocietyId} placeholder="All societies" options={[['', 'All societies'], ...(societies.data?.societies ?? []).map((s) => [s.id, s.name] as const)]} />
             </>
           ) : (
@@ -83,7 +83,7 @@ export default function Reports() {
               <Checkbox isSelected={consent} onChange={setConsent} className="mt-1">I know that the selected facts go to a third party. My union allows this.</Checkbox>
             </Callout>
           )}
-          <Button type="submit" disabled={!ready || gen.isPending} data-testid="generate-report">{gen.isPending && <RiLoader4Line className="animate-spin" aria-hidden />} Generate report</Button>
+          <Button type="submit" disabled={!ready || gen.isPending} data-testid="report-generate">{gen.isPending && <RiLoader4Line className="animate-spin" aria-hidden />} Generate report</Button>
           {gen.error && <div role="alert" className="rounded-md border border-status-rose-text/30 bg-status-rose-background px-3 py-2 text-caption-1-regular">{gen.error.message}</div>}
           <p className="text-caption-2-regular text-text-secondary">The server saves who asked, the provider and the number of facts. It does not save the text.</p>
         </form>
@@ -99,7 +99,7 @@ export default function Reports() {
               </div>
               <ScrollRegion>
                 <div className="mx-auto max-w-[760px] p-4">
-                  {tab === 'preview' && <div data-testid="report-preview"><SafeMarkdown source={report.markdown} /></div>}
+                  {tab === 'preview' && <div data-testid="report-output"><SafeMarkdown source={report.markdown} /></div>}
                   {tab === 'source' && <pre className="overflow-auto rounded-md border border-separator-border bg-background-primary-default p-3 font-mono text-caption-1-regular whitespace-pre-wrap">{report.markdown}</pre>}
                   {tab === 'facts' && (
                     <Panel title="Facts used in this report">

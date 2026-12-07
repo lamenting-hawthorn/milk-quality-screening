@@ -38,7 +38,7 @@ export default function Lab() {
   const alerts = useAlerts(canSeeCases)
   const society = useSocietyName()
   const post = usePostLabResult()
-  const [tab, setTab] = useState<Tab>('samples')
+  const [tab, setTab] = useState<Tab>(isLab ? 'scan' : 'samples')
   const [open, setOpen] = useState(false)
   const [form, setForm] = useState(BLANK)
   const alertById = useMemo(() => new Map((alerts.data ?? []).map((a) => [a.id, a])), [alerts.data])
@@ -123,7 +123,7 @@ export default function Lab() {
           <SelectField label="Outcome" value={form.outcome} onChange={(v) => setForm({ ...form, outcome: v })} options={OUTCOMES} isRequired placeholder="Choose the outcome" />
           <Input label="Lab reference" maxLength={80} value={form.lab_ref} onChange={(v) => setForm({ ...form, lab_ref: v })} />
           {post.error && <div role="alert" className="rounded-md border border-status-rose-text/30 bg-status-rose-background px-3 py-2 text-caption-1-regular">{post.error.message}</div>}
-          <div className="flex justify-end gap-2"><Button type="button" variant="ghost" size="small" onClick={() => setOpen(false)}>Cancel</Button><Button type="submit" size="small" disabled={post.isPending || form.sample_id === '' || form.test.trim() === '' || form.outcome === ''} data-testid="lab-save">{post.isPending && <RiLoader4Line className="animate-spin" aria-hidden />} Save result</Button></div>
+          <div className="flex justify-end gap-2"><Button type="button" variant="ghost" size="small" onClick={() => setOpen(false)}>Cancel</Button><Button type="submit" size="small" disabled={post.isPending || form.sample_id === '' || form.test.trim() === '' || form.outcome === ''} data-testid="lab-save-manual">{post.isPending && <RiLoader4Line className="animate-spin" aria-hidden />} Save result</Button></div>
         </form>
       </Modal>
     </div>

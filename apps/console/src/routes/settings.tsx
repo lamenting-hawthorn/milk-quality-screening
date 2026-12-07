@@ -36,7 +36,7 @@ export default function Settings() {
           <Panel title="API address">
             <div className="flex flex-col gap-2 p-3">
               <div className="flex items-end gap-2">
-                <Input label="Base URL" className="flex-1" value={base} onChange={(v) => { setBase(v); setSaved(false) }} isDisabled={mode === 'demo'} isInvalid={!valid} hint={mode === 'demo' ? 'Sample data does not use a server.' : 'Applies at the next sign-in. The page security policy lists the servers that the build allows.'} data-testid="settings-base-url" />
+                <Input label="Base URL" className="flex-1" value={base} onChange={(v) => { setBase(v); setSaved(false) }} isDisabled={mode === 'demo'} isInvalid={!valid} hint={mode === 'demo' ? 'Sample data does not use a server.' : 'Applies at the next sign-in. The page security policy lists the servers that the build allows.'} inputTestId="settings-base-url" />
                 <Button size="small" disabled={!valid || mode === 'demo'} onClick={() => { storeBaseUrl(base); setSaved(true) }}>Save</Button>
               </div>
               {!valid && <p role="alert" className="text-caption-1-regular text-status-rose-text">Use https://. http:// is allowed for localhost. Do not put a user name or password in the address.</p>}

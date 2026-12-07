@@ -14,7 +14,7 @@ You need Node 20.19 or later.
 ```bash
 cd apps/console
 npm ci
-npm run dev        # development server on http://localhost:5173
+npm run dev -- --port 5174 --strictPort   # development server on http://localhost:5174
 npm test           # unit and component tests (vitest)
 npm run lint       # oxlint
 npm run build      # type check, then production build in dist/
@@ -24,7 +24,8 @@ npm run preview    # serve dist/ on http://localhost:4173
 To use the console with a real API:
 
 1. Start the API (`make dev` in `apps/`). It listens on `http://localhost:8000`.
-   Add the console origin to `DCS_CORS_ORIGINS`. The default list has `http://localhost:5173` only, and the PWA uses that port.
+   The PWA uses port 5173. Run the console on port 5174 (see above). The API allows `http://localhost:5174` by default.
+   For another origin, add it to `DCS_CORS_ORIGINS`.
 2. Open the console and sign in with an API key. Set the API address on the sign-in screen.
 
 To try the console without a server, push **Explore with sample data** on the sign-in screen.
@@ -40,23 +41,34 @@ Choose the role to view as: Union QA, Society secretary or Lab.
 
 Vite writes these values into the build. Do not put a secret in any of them.
 
-## Screens
+## Screens and their data
 
-| Screen | Roles | Use |
+Each screen reads real API data through the generated types in `src/api/schema.d.ts`. The client checks the shape of each
+answer and shows an error when a field has the wrong type. The roles are the ones that the API allows. The UI only hides controls.
+
+| Screen | Roles | Endpoints |
 |---|---|---|
-| Sign in | all | API key sign-in, or sample data |
-| Overview | union QA, secretary, device | Key numbers, cases per day, queue that needs attention, drift notices |
-| Cases | union QA, secretary, device | Inbox with grouping, sorting, filters, saved views, bulk actions and a side peek |
-| Case detail | same | Decision, measurements, linked tests and lab results, timeline, actions |
-| Societies and routes | union QA | Cases per 1,000 readings for each society and route |
-| Lab | union QA, lab, secretary, device | Samples, lab results and a result form for the lab role |
-| Reports | union QA | Monthly and case reports. The report text is rendered as safe Markdown |
-| Experiments | union QA | Read M1, M2, M4 and M7 result files from your computer and show pass or fail against the pass marks |
-| Devices and integrity | union QA, secretary, device | Last sync and hash-chain verification |
-| Settings | all | API address, theme, language and shortcuts |
+| Sign in | all | `GET /v1/me`, `GET /healthz` |
+| Overview | union QA | `GET /v1/overview`, `GET /v1/societies`, `GET /v1/drift`, `GET /v1/screening-runs` and one run |
+| Cases | union QA, secretary, device | `GET /v1/alerts`, `GET /v1/farmers/codes`, `GET /v1/societies` and the latest run (route filter) |
+| Case detail | same | `GET /v1/alerts/{id}`, `POST /v1/alerts/{id}/actions`, `GET /v1/rapid-tests` and the photo, `GET /v1/lab-results`, `GET /v1/audit` |
+| Societies and routes | union QA | `GET /v1/societies`, `GET /v1/screening-runs/{id}` (routes, clusters) |
+| Screening runs | union QA | `POST /v1/screening-runs`, `GET /v1/screening-runs`, `GET /v1/screening-runs/{id}` (polled while queued or running) |
+| Farmers | union QA, secretary, device (add: union QA, secretary) | `GET /v1/farmers/codes`, `POST /v1/farmers` |
+| Receipts | union QA, secretary, device (send: secretary, device) | `GET /v1/receipts`, `POST /v1/receipts/{id}/send` |
+| Lab | union QA, lab, secretary, device | `GET /v1/samples`, `GET`/`POST /v1/lab-results`, `POST /v1/extractions` (scan a printout, lab key), `GET /v1/drift`, `GET`/`POST /v1/reference-readings` (post: lab) |
+| Reports | union QA | `POST /v1/reports/case`, `POST /v1/reports/monthly`. The provider list comes from `enabled_report_providers` in `/v1/me` |
+| Experiments | union QA | None. It reads result files from your computer in the browser |
+| Devices and integrity | union QA, secretary, device | `GET /v1/devices`, `GET /v1/devices/{id}/verify-chain`, `GET /v1/audit` |
+| Settings | all | None. API address, theme, language and shortcuts |
 
-The role rules in the UI only hide controls. The server decides what a role can read or do.
 If the server refuses an action, the console shows the server reason as text.
+
+### Scan a printout
+
+The lab screen reads a photo of a lab printout. The reader only proposes values. The review gate (`src/lib/review-gate.ts`)
+follows the gate of the PWA. A person must confirm or edit each marked field, and choose the outcome of each row. The printout
+does not give it. A value that the reader called implausible and that nobody changed asks for a second save.
 
 ## Keyboard
 
@@ -79,9 +91,9 @@ So the client code is the same in both modes.
 - A banner and the sidebar say **Sample data** on every screen.
 - The fixtures have no farmer names and no phone numbers. Farmers are pseudonymous codes such as `F-0123`.
 - The random generator has a fixed seed. The data is the same each time. Dates move with the current day.
-- The API has no endpoints for societies, devices, routes, drift or the overview. In sample mode a
-  `/demo/meta` path supplies them, and the screens mark them as **Sample**. In live mode the console
-  derives what it can from alerts and records and hides the rest.
+- Sample data has the same shapes as the API. The types from `schema.d.ts` check the fake server, so a change in the API
+  breaks the build of the sample data too. `src/demo/analytics.ts` mirrors the maths of `apps/api/dcs_api/analytics.py`.
+- A test (`src/demo`) compares the sample answers with the contract.
 
 ## Architecture
 
@@ -89,7 +101,7 @@ So the client code is the same in both modes.
 src/
   api/        typed client, TanStack Query hooks, session (key, role, tenant)
   demo/       sample-data world, fake server, example experiment files
-  lib/        pure code: domain rules, view codec, hotkeys, CSV, experiments, stats
+  lib/        pure code: domain rules, view codec, hotkeys, CSV, experiments, review gate, lab scan rows
   components/ shell, palette, pickers, case parts, safe Markdown, dots wrapper
   routes/     one file per screen, loaded on demand
   i18n/       English, Hindi and Gujarati strings
@@ -108,16 +120,17 @@ The look follows a dense, calm, keyboard-first tool style. The design is origina
 - Neutral greys, hairline borders, one teal accent, 13 px text, Geist and Geist Mono.
 - Dark mode is the default. A light mode and a system mode are in Settings.
 - Transitions last 120 to 180 ms. Focus rings are always visible.
-- Contrast, labels, focus order and touch targets follow WCAG 2.1 AA.
+- The design aims at WCAG 2.1 AA: text contrast is tested against the tokens, controls have labels, and hit areas are 24 px or more.
+  No full audit with a screen reader has been done. Treat AA as a goal, not as a claim.
 - The layout works on a tablet. On a phone the sidebar becomes a drawer.
 
 ### Component sources
 
-- BoardUI (`src/components/base`, `application`, `foundations`) gives the dialog, command palette, toast,
-  select, file upload, segmented control, chip, kbd and skeleton. The source is vendored. Lint skips it.
-  Setup on Vite: run `npx boardui@latest init -d src -y`, then `add <names> -d src -y`. Import
-  `src/styles/globals.css` from `src/index.css`. Set `--font-inter` to Geist. Do not install Pro items.
-- shadcn (`src/components/ui`) stays where BoardUI has no part: button, popover pieces and DotMatrix.
+- BoardUI (`src/components/base`, `application`, `foundations`) gives the dialog, command palette, toast, input, select,
+  file upload, segmented control, chip, kbd, skeleton and ScrollFade. The source is vendored. Lint skips it.
+  Screens use BoardUI semantic tokens only. Form controls come from `src/components/form.tsx` (React Aria through BoardUI).
+  Setup on Vite: run `npx boardui@latest init -d src -y`, then `add <names> -d src -y`. Do not install Pro items.
+- shadcn (`src/components/ui`) holds DotMatrix only.
 - Hairline (`@lucasmarkes/hairline`) draws the empty-state, error and sign-in figures in `src/components/figure.tsx`.
   Figures are `aria-hidden` and rest under `prefers-reduced-motion`.
 
@@ -188,18 +201,10 @@ The script needs the Python package `playwright` and a Chromium build.
 
 ## Known gaps
 
-- Two token sets exist side by side: the BoardUI semantic tokens and the console tokens in `src/index.css`.
-  Console screens still use the console tokens. Moving them to BoardUI tokens is open work.
 - The side peek is a docked panel, not the BoardUI drawer, because it must not block the list.
 - The BoardUI theme toggle is not used. It keeps its own storage key and has no system mode.
 - The BoardUI file upload shows a simulated progress bar. The file is read locally.
-
-- The API has no endpoints for societies, devices, routes, drift or an overview. Those screens use
-  sample data, or values derived from alerts and records.
 - The chain-of-custody view has two steps only (taken and reported). The API has no more events.
 - There is no priority override. The API does not support it.
-- The `/rapid-tests/{id}/photo` path returns 404 in sample mode.
-- Hindi and Gujarati strings are stubs. They are marked `TODO(native review)`. Do not use them in a pilot
-  before a native speaker reviews them.
-- There is no end-to-end test against a real API. The tests use the sample-data server.
-- The main bundle is about 200 kB gzip. The chart library loads on demand.
+- The Experiments screen reads files in the browser. The API has no endpoint for experiment output.
+- Hindi and Gujarati strings are drafts. A native speaker has not reviewed them.

@@ -267,6 +267,8 @@ export interface InputProps
       | "ref"
     > {
   label?: ReactNode;
+  /** Put a `data-testid` on the input element itself. A test can then fill it. */
+  inputTestId?: string;
   hint?: ReactNode;
   /**
    * Shown in place of `hint` while the field is invalid, through React Aria's
@@ -297,6 +299,7 @@ export function Input({
   ref,
   groupRef,
   className,
+  inputTestId,
   ...textFieldProps
 }: InputProps) {
   return (
@@ -330,6 +333,7 @@ export function Input({
             trailingIcon={trailingIcon}
             leadingAddon={leadingAddon}
             fieldClassName={fieldClassName}
+            data-testid={inputTestId}
           />
           {isInvalid && errorMessage != null ? (
             <AriaFieldError className={hintTextClassName(true)}>{errorMessage}</AriaFieldError>
