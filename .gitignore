@@ -58,3 +58,6 @@ reports/
 !/reports/*.py
 artifacts/
 demo-output/
+
+# Keep the console screenshots in the documentation.
+!apps/console/docs/screenshots/*.png

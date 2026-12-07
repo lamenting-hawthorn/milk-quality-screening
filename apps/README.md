@@ -16,6 +16,7 @@ This is a **working scaffold**: the demo path works end to end, production harde
 |---|---|
 | `api/` | FastAPI + SQLAlchemy ingestion/review API (SQLite dev, Postgres-ready), pytest suite, `seed.py` |
 | `dcs-pwa/` | Offline-first PWA (plain TypeScript + Vite, no UI framework), vitest suite |
+| `console/` | Web console for union QA and lab staff (React, Vite, Tailwind), with a sample-data mode. See [`console/README.md`](console/README.md) |
 | `shared/receipt_templates.json` | Single source of farmer-receipt text for API and PWA (en/hi/gu) |
 | `scripts/dev.sh`, `Makefile`, `docker-compose.yml` | Dev tooling |
 
@@ -49,6 +50,16 @@ carry `X-Content-Type-Options: nosniff`.
 optionally (`reports`, `decision_layer`, `vision`) are not inside it: report endpoints return 503, the decision hook is disabled with a
 warning and `/v1/extractions` is unavailable until the build context is the repository root and the extras
 (`.[llm,decision-layer,vision]`) are installed. In a checkout or an `pip install -e .` environment they are found automatically.
+
+### Web console
+
+```bash
+cd apps/console && npm ci && npm run dev   # Vite picks the next free port
+```
+
+The API allows only the origins in `DCS_CORS_ORIGINS`. Add the console origin to it (for example `http://localhost:5174`).
+Sign in with a QA key from `make seed`, or push **Explore with sample data** to use it without the API.
+Tests: `npm test`. Details: [`console/README.md`](console/README.md).
 
 Optional Postgres: `docker compose up --build` (see comments in `docker-compose.yml`).
 The Postgres path is configured but **not exercised by the tests** (they use SQLite).
