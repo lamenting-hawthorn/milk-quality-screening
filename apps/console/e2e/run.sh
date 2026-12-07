@@ -22,7 +22,7 @@ API_URL="http://127.0.0.1:$API_PORT"
 WEB_URL="http://127.0.0.1:$WEB_PORT"
 KEYS_FILE="$TMP_ROOT/keys.json"
 FIX_DIR="$TMP_ROOT/fixtures"
-DB_URL="sqlite:///$TMP_ROOT/e2e.db"
+DB_URL="${E2E_DB_URL:-sqlite:///$TMP_ROOT/e2e.db}"  # set E2E_DB_URL to run on Postgres (an empty database)
 
 export PYTHONPATH="$REPO_ROOT${PYTHONPATH:+:$PYTHONPATH}"
 
