@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import TypeVar
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from .config import Settings
@@ -170,22 +170,37 @@ def execute_run(session_factory: sessionmaker[Session], run_id: str, data: bytes
 
 
 def _execute(db: Session, run_id: str, data: bytes, max_rows: int) -> None:
-    run = db.get(ScreeningRun, run_id)
-    if run is None:
+    # Each state change is a conditional write. A run that the stale deadline marked `failed` stays failed:
+    # its late result is discarded, so a retry of the same month does not give two `done` rows.
+    if not _transition(db, run_id, ("queued",), status="running", started_at=utcnow()):
+        log.warning("screening run %s is no longer queued; it does not start", run_id)
         return
-    run.status, run.started_at = "running", utcnow()
-    db.commit()
+    run = db.get(ScreeningRun, run_id)
     try:
         with _ENGINE_LOCK:
             result, stats = _analyse(db, run, data, max_rows)
-        run.result, run.month_stats, run.status = result, stats, "done"
+        values = {"status": "done", "result": result, "month_stats": stats, "error": None}
     except _RunFailed as exc:
-        run.status, run.error, run.result = "failed", str(exc), exc.result
+        db.rollback()
+        values = {"status": "failed", "error": str(exc), "result": exc.result}
     except Exception:  # noqa: BLE001 - the reason stays in the server log; the console gets a plain sentence
         log.exception("screening run %s failed", run_id)
-        run.status, run.error = "failed", "The engine could not process this workbook"
-    run.finished_at = utcnow()
+        db.rollback()
+        values = {"status": "failed", "error": "The engine could not process this workbook"}
+    if not _transition(db, run_id, ("running",), finished_at=utcnow(), **values):
+        log.warning("screening run %s finished after it was marked stale; its result is discarded", run_id)
+
+
+def _transition(db: Session, run_id: str, from_states: tuple[str, ...], **values: object) -> bool:
+    """Write `values` only while the run is in one of `from_states`. Returns False when another writer won."""
+    changed = db.execute(
+        update(ScreeningRun)
+        .where(ScreeningRun.id == run_id, ScreeningRun.status.in_(from_states))
+        .values(**values)
+        .execution_options(synchronize_session=False)
+    ).rowcount
     db.commit()
+    return changed == 1
 
 
 def _record_failure(session_factory: sessionmaker[Session], run_id: str, message: str) -> None:
@@ -206,10 +221,16 @@ class _RunFailed(Exception):
         self.result = result
 
 
-def dcs_key(code: str | None) -> str:
-    """The digits of a society code or DCS number without leading zeros: 'DCS-001' and '1' both give '1'."""
-    digits = re.sub(r"\D", "", code or "")
-    return (digits.lstrip("0") or "0") if digits else ""
+_DCS_CODE_RE = re.compile(r"(?:DCS[-_ ]?)?0*(\d+)", re.IGNORECASE | re.ASCII)
+
+
+def dcs_key(code: str | int | None) -> str:
+    """A DCS number without leading zeros, from '1', '001' or 'DCS-001' (all give '1').
+
+    Any other shape ('10A', '1.5', 'S-2024-001') gives '' and links to nothing. A wrong link would attach another
+    society's alerts to a screening case, so an unmatched code is the safe result."""
+    m = _DCS_CODE_RE.fullmatch(str(code).strip()) if code is not None else None
+    return str(int(m.group(1))) if m else ""
 
 
 def society_links(items: Iterable[tuple[str, T]]) -> dict[str, T]:

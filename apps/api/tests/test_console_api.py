@@ -369,19 +369,19 @@ def test_screening_run_shows_a_route_cluster_with_highlighted_societies(world):
     assert all(not r["clustered"] for r in detail["routes"] if r["vehicle"] != "SYN-01")
 
 
-def test_a_failure_at_the_final_commit_leaves_the_run_failed_and_frees_the_union(world, workbooks):
+def test_a_failure_at_the_final_commit_leaves_the_run_failed_and_frees_the_union(world, workbooks, monkeypatch):
     from dcs_api import run_service
-    from sqlalchemy import event
 
-    def refuse_done(session):  # a database error at the last commit: the row would turn `done`
-        if any(isinstance(o, ScreeningRun) and o.status == "done" for o in session.identity_map.values()):
+    real_transition = run_service._transition
+
+    def refuse_done(db, run_id, from_states, **values):  # a database error at the last write: the row would turn `done`
+        if values.get("status") == "done":
             raise RuntimeError("disk full")
+        return real_transition(db, run_id, from_states, **values)
 
-    event.listen(Session, "before_commit", refuse_done)
-    try:
-        first = upload(world, "qa1", workbooks["January"])  # the background task runs before the call returns
-    finally:
-        event.remove(Session, "before_commit", refuse_done)
+    monkeypatch.setattr(run_service, "_transition", refuse_done)
+    first = upload(world, "qa1", workbooks["January"])  # the background task runs before the call returns
+    monkeypatch.setattr(run_service, "_transition", real_transition)
     assert first.status_code == 202
     run = get(world, f"/v1/screening-runs/{first.json()['id']}", "qa1").json()
     assert run["status"] == "failed" and "could not be saved" in run["error"] and run["finished_at"]
@@ -389,6 +389,30 @@ def test_a_failure_at_the_final_commit_leaves_the_run_failed_and_frees_the_union
     again = upload(world, "qa1", workbooks["January"])  # the failed run does not block the union or the month
     assert again.status_code == 202
     assert get(world, f"/v1/screening-runs/{again.json()['id']}", "qa1").json()["status"] == "done"
+
+
+def test_a_run_marked_stale_keeps_failed_when_its_engine_finishes_late(world, workbooks, monkeypatch):
+    from dcs_api import run_service
+
+    real_analyse = run_service._analyse
+
+    def slow_then_stale(db, run, data, max_rows):  # the stale deadline fires while the engine still works
+        out = real_analyse(db, run, data, max_rows)
+        with Session(world.app.state.engine) as other:
+            other.get(ScreeningRun, run.id).status = "failed"
+            other.commit()
+        return out
+
+    monkeypatch.setattr(run_service, "_analyse", slow_then_stale)
+    late = upload(world, "qa1", workbooks["January"])
+    monkeypatch.setattr(run_service, "_analyse", real_analyse)
+    assert late.status_code == 202
+    late_run = get(world, f"/v1/screening-runs/{late.json()['id']}", "qa1").json()
+    assert late_run["status"] == "failed"
+    retry = upload(world, "qa1", workbooks["January"])  # the retry of the month is the only `done` row
+    assert retry.status_code == 202
+    runs = get(world, "/v1/screening-runs", "qa1").json()["runs"]
+    assert [r["status"] for r in runs if r["file_month"] == 1].count("done") == 1
 
 
 def test_a_stale_active_run_does_not_block_a_new_upload(world, workbooks):
@@ -455,6 +479,9 @@ def test_dcs_key_ignores_prefix_and_leading_zeros_and_skips_shared_keys():
     from dcs_api.run_service import dcs_key, society_links
     assert dcs_key("DCS-001") == dcs_key("1") == dcs_key("001") == "1"
     assert dcs_key("0") == "0" and dcs_key("S") == "" and dcs_key(None) == ""
+    assert dcs_key(12) == dcs_key("dcs_012") == dcs_key(" DCS 12 ") == "12"
+    for unrelated in ("10A", "S1", "B1", "a0b1", "12.0", "1.5", "1e3", "DCS-12-3", "S-2024-001", "-1", "１２", "٣"):
+        assert dcs_key(unrelated) == "", unrelated
     assert society_links([("DCS-001", "a"), ("DCS-002", "b")]) == {"1": "a", "2": "b"}
     assert society_links([("DCS-001", "a"), ("1", "b"), ("X", "c")]) == {}  # two societies share the key: no link
 
