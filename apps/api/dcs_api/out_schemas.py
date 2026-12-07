@@ -42,6 +42,8 @@ class FarmerCodeOut(BaseModel):
     id: str
     society_id: str
     code: str
+    language: Literal["en", "hi", "gu"]
+    notify_consent: bool = Field(description="True when the farmer agreed to receipt messages. The send route checks it again.")
 
 
 class DecisionLayerOut(BaseModel):
@@ -480,6 +482,38 @@ class HealthOut(BaseModel):
     version: str
     scorer: str
     decision_backend: str
+
+
+class FactUsedOut(BaseModel):
+    id: str
+    label: str
+    value: Any | None = None
+    unit: str | None = None
+    source: str
+    display: str
+
+
+class ReportProvenanceOut(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    provider: str
+    model: str | None = None
+    mode: str
+    attempts: int
+    fallback_reason: str | None = None
+    data_leaves_host: bool
+    report_type: str
+
+
+class ReportOut(BaseModel):
+    """A generated report. `markdown` is the text. Every number in it has a row in `facts_used`."""
+
+    report_type: Literal["case", "monthly"]
+    lang: str
+    title: str
+    markdown: str
+    review_status: str
+    provenance: ReportProvenanceOut
+    facts_used: list[FactUsedOut]
 
 
 class VisionField(BaseModel):

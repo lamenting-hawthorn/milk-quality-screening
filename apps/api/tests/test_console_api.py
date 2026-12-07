@@ -5,7 +5,10 @@ from datetime import datetime, timezone
 
 import pytest
 from conftest import rec
+from dcs_api.config import Settings
+from dcs_api.main import create_app
 from dcs_api.models import AuditLog, CollectionRecord, ScreeningRun, Society
+from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 
@@ -46,7 +49,8 @@ def test_me_lists_report_providers_for_union_qa_only(world):
 def test_farmer_codes_have_no_names_or_phones_and_are_scoped(world):
     rows = get(world, "/v1/farmers/codes", "qa1").json()
     assert {r["code"] for r in rows} == {"001", "002"} and len(rows) == 4  # two societies of union 1
-    assert all(set(r) == {"id", "society_id", "code"} for r in rows)
+    assert all(set(r) == {"id", "society_id", "code", "language", "notify_consent"} for r in rows)  # no name, no phone
+    assert all(r["notify_consent"] is True and r["language"] == "en" for r in rows)
     assert len(get(world, "/v1/farmers/codes", "sec1").json()) == 2
     assert get(world, "/v1/farmers/codes", "lab1").status_code == 403
     assert get(world, "/v1/farmers/codes", "qa2", society_id=world.ids["s1"]).json() == []
@@ -335,3 +339,22 @@ def test_screening_run_shows_a_route_cluster_with_highlighted_societies(world):
     row = next(r for r in detail["routes"] if r["vehicle"] == "SYN-01")
     assert row["clustered"] is True and {c["dcs"] for c in row["societies"] if c["clustered"]} == {"101", "102", "103"}
     assert all(not r["clustered"] for r in detail["routes"] if r["vehicle"] != "SYN-01")
+
+
+# ---------------------------------------------------------------- seed (used by the live end-to-end run)
+def test_seed_builds_three_months_with_reference_readings_and_drift(tmp_path):
+    import seed as seed_module
+
+    url = f"sqlite:///{tmp_path / 'seed.db'}"
+    keys = seed_module.seed(url)
+    app = create_app(Settings(database_url=url, media_dir=tmp_path / "media"))
+    client = TestClient(app)
+    qa = {"X-API-Key": keys["union_qa"]}
+    overview = client.get("/v1/overview", params={"days": 90}, headers=qa).json()
+    assert overview["total_cases"] > 20 and overview["lab_confirmation"]["resolved_with_sample"] > 0
+    assert overview["median_hours_to_resolve"] > 0
+    assert len(client.get("/v1/reference-readings", params={"limit": 500}, headers=qa).json()) == 3 * 91
+    drift = client.get("/v1/drift", params={"days": 90}, headers=qa).json()
+    fat = next(u for u in drift["units"] if u["metric"] == "fat")
+    assert fat["flagged"] is True and fat["detection_date"] is not None and len(fat["series"]) >= 80
+    assert client.get("/v1/collections", params={"limit": 2000}, headers={"X-API-Key": keys["secretary_001"]}).json()

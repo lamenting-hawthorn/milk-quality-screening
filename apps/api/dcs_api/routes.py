@@ -81,9 +81,10 @@ def list_farmers(society_id: str | None = None, p: Principal = Depends(secretary
 @router.get("/farmers/codes", response_model=list[FarmerCodeOut], response_model_exclude_unset=True)
 def list_farmer_codes(society_id: str | None = None, p: Principal = Depends(secretary_or_qa),
                       db: Session = Depends(get_db)):
-    """The same farmers as GET /v1/farmers, but only id, society_id and code. Names and phones stay on the server."""
+    """The same farmers as GET /v1/farmers, but only id, society, code, language and the consent flag. Names and phones stay on the server."""
     rows = db.scalars(scoped(select(Farmer).order_by(Farmer.code), Farmer, p, society_id)).all()
-    return [{"id": f.id, "society_id": f.society_id, "code": f.code} for f in rows]
+    return [{"id": f.id, "society_id": f.society_id, "code": f.code, "language": f.language,
+             "notify_consent": f.notify_consent} for f in rows]
 
 
 @router.post("/farmers", status_code=201, response_model=FarmerOut, response_model_exclude_unset=True)

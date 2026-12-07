@@ -251,7 +251,7 @@ export interface paths {
         };
         /**
          * List Farmer Codes
-         * @description The same farmers as GET /v1/farmers, but only id, society_id and code. Names and phones stay on the server.
+         * @description The same farmers as GET /v1/farmers, but only id, society, code, language and the consent flag. Names and phones stay on the server.
          */
         get: operations["list_farmer_codes_v1_farmers_codes_get"];
         put?: never;
@@ -1085,6 +1085,21 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** FactUsedOut */
+        FactUsedOut: {
+            /** Display */
+            display: string;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Source */
+            source: string;
+            /** Unit */
+            unit?: string | null;
+            /** Value */
+            value?: unknown | null;
+        };
         /**
          * FarmerCodeOut
          * @description Codes only. No name and no phone number reach the browser through this shape.
@@ -1094,6 +1109,16 @@ export interface components {
             code: string;
             /** Id */
             id: string;
+            /**
+             * Language
+             * @enum {string}
+             */
+            language: "en" | "hi" | "gu";
+            /**
+             * Notify Consent
+             * @description True when the farmer agreed to receipt messages. The send route checks it again.
+             */
+            notify_consent: boolean;
             /** Society Id */
             society_id: string;
         };
@@ -1440,6 +1465,47 @@ export interface components {
             /** Source Row */
             source_row: number;
         };
+        /**
+         * ReportOut
+         * @description A generated report. `markdown` is the text. Every number in it has a row in `facts_used`.
+         */
+        ReportOut: {
+            /** Facts Used */
+            facts_used: components["schemas"]["FactUsedOut"][];
+            /** Lang */
+            lang: string;
+            /** Markdown */
+            markdown: string;
+            provenance: components["schemas"]["ReportProvenanceOut"];
+            /**
+             * Report Type
+             * @enum {string}
+             */
+            report_type: "case" | "monthly";
+            /** Review Status */
+            review_status: string;
+            /** Title */
+            title: string;
+        };
+        /** ReportProvenanceOut */
+        ReportProvenanceOut: {
+            /** Attempts */
+            attempts: number;
+            /** Data Leaves Host */
+            data_leaves_host: boolean;
+            /** Fallback Reason */
+            fallback_reason?: string | null;
+            /** Mode */
+            mode: string;
+            /** Model */
+            model?: string | null;
+            /** Provider */
+            provider: string;
+            /** Report Type */
+            report_type: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** RouteCell */
         RouteCell: {
             /** Clustered */
@@ -1778,6 +1844,7 @@ export type DriftOut = components['schemas']['DriftOut'];
 export type DriftPoint = components['schemas']['DriftPoint'];
 export type DriftUnitOut = components['schemas']['DriftUnitOut'];
 export type ExtractionOut = components['schemas']['ExtractionOut'];
+export type FactUsedOut = components['schemas']['FactUsedOut'];
 export type FarmerCodeOut = components['schemas']['FarmerCodeOut'];
 export type FarmerIn = components['schemas']['FarmerIn'];
 export type FarmerOut = components['schemas']['FarmerOut'];
@@ -1796,6 +1863,8 @@ export type ReceiptOut = components['schemas']['ReceiptOut'];
 export type ReferenceReadingIn = components['schemas']['ReferenceReadingIn'];
 export type ReferenceReadingOut = components['schemas']['ReferenceReadingOut'];
 export type RejectedRow = components['schemas']['RejectedRow'];
+export type ReportOut = components['schemas']['ReportOut'];
+export type ReportProvenanceOut = components['schemas']['ReportProvenanceOut'];
 export type RouteCell = components['schemas']['RouteCell'];
 export type RouteRow = components['schemas']['RouteRow'];
 export type RunCase = components['schemas']['RunCase'];
@@ -2744,7 +2813,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ReportOut"];
                 };
             };
             /** @description Validation Error */
@@ -2779,7 +2848,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ReportOut"];
                 };
             };
             /** @description Validation Error */
