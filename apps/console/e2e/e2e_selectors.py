@@ -85,8 +85,8 @@ SEL: dict[str, Sel] = {
     "lab_save": Sel("lab-save", _btn(re.compile(r"^(save|record)", IGNORE_CASE))),
     # devices
     "device_verify": Sel("device-verify", _btn("Verify", exact=True), "one button for each device"),
-    "chain_result": Sel("chain-result", lambda p: p.get_by_text(re.compile(r"^(Intact|Failed|Chain is intact|Chain check failed)$")),
-                        "text of the verdict of the first checked device, and data-ok=true|false"),
+    # Only a check that ran now has this id. The chip that shows the state at the last sync does not, so a test cannot pass on it.
+    "chain_result": Sel("chain-result", None, "text of the verdict of the first checked device, and data-ok=true|false"),
     # reports
     "report_provider": Sel("report-provider", None, "optional: only if the screen shows a provider choice"),
     "report_generate": Sel("report-generate", _btn("Generate report", exact=True)),
