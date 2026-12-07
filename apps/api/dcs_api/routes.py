@@ -54,6 +54,7 @@ secretary_or_qa = require("device", "dcs_secretary", "union_qa")
 farmer_admin = require("dcs_secretary", "union_qa")  # the PWA only reads farmers; bare device keys cannot create them
 qa = require("union_qa")
 lab = require("lab")
+extractor = require("device", "dcs_secretary", "lab")  # the lab reads its own printouts; union_qa does not scan photos
 
 
 # ---------------------------------------------------------------- whoami / farmers
@@ -412,7 +413,7 @@ def propose_extraction(
     request: Request,
     doc_type: DocType = Form("auto"),
     photo: UploadFile = File(...),
-    p: Principal = Depends(secretary),
+    p: Principal = Depends(extractor),
     db: Session = Depends(get_db),
 ):
     """Read a photo of a receipt slip / register page / lab printout / sample label and return PROPOSED field values.
@@ -420,7 +421,7 @@ def propose_extraction(
     Nothing is saved as a record: the secretary reviews, edits and confirms in the normal entry flow. The photo is not
     stored. The audit log records who asked, the document type, backend, photo hash and counts, never the values.
     """
-    if p.society_id is None:
+    if p.society_id is None and p.role != "lab":
         raise HTTPException(403, "Key not bound to a society")
     svc = request.app.state.vision
     if not svc.enabled:
@@ -436,7 +437,8 @@ def propose_extraction(
         raise HTTPException(422, f"Could not read the image: {exc}")
     finally:
         svc.release()
-    _flag_unknown_farmers(db, p, result)
+    if p.society_id is not None:  # a lab key has no society, so there is no farmer list to check
+        _flag_unknown_farmers(db, p, result)
     out = result.to_dict()
     out["photo_sha256"] = hashlib.sha256(data).hexdigest()
     audit(db, p, "extraction.propose", "photo", out["photo_sha256"], p.society_id,
