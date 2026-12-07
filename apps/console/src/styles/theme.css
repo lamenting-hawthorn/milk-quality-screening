@@ -164,7 +164,7 @@
   --color-foreground-icon-primary:       var(--color-neutral-950);
   --color-foreground-icon-hover:         var(--color-black);
   --color-foreground-icon-secondary:     var(--color-neutral-500);
-  --color-foreground-icon-tertiary:      var(--color-neutral-400);
+  --color-foreground-icon-tertiary:      var(--color-neutral-500);
   /* The open sidebar tab's icon, on the tab row's raised thumb. One grey for
      both themes: tertiary's dark value (neutral-600) sinks into the dark
      thumb (neutral-700). */
@@ -180,12 +180,12 @@
 
   /* Text */
   --color-text-primary:         var(--color-neutral-950);
-  --color-text-secondary:       var(--color-neutral-500);
-  --color-text-tertiary:        var(--color-neutral-400);
+  --color-text-secondary:       var(--color-neutral-600);
+  --color-text-tertiary:        color-mix(in srgb, var(--color-neutral-500) 85%, var(--color-neutral-600));
   --color-text-disabled:        var(--color-neutral-300);
   --color-text-disabled-danger: var(--color-red-300);
-  --color-text-placeholder:     var(--color-neutral-400);
-  --color-text-error-primary:   var(--color-red-500);
+  --color-text-placeholder:     color-mix(in srgb, var(--color-neutral-500) 85%, var(--color-neutral-600));
+  --color-text-error-primary:   color-mix(in srgb, var(--color-red-600) 50%, var(--color-red-700));
   --color-text-destructive: color-mix(in srgb, var(--color-red-700) 80%, var(--color-neutral-600));
   --color-input-disabled-text:  var(--color-neutral-300);
   --color-text-white:           var(--color-white);
@@ -395,26 +395,26 @@
   --color-chart-track:    var(--color-neutral-200);
   --color-chart-cursor:   var(--color-neutral-300);
   --color-chart-neutral:  var(--color-neutral-300);
-  --color-chart-1:        var(--color-teal-400);
-  --color-chart-1-active: var(--color-teal-500);
-  --color-chart-2:        var(--color-lime-400);
-  --color-chart-2-active: var(--color-lime-500);
-  --color-chart-3:        var(--color-pink-400);
-  --color-chart-3-active: var(--color-pink-500);
-  --color-chart-4:        var(--color-sky-400);
-  --color-chart-4-active: var(--color-sky-500);
-  --color-chart-5:        var(--color-purple-400);
-  --color-chart-5-active: var(--color-purple-500);
+  --color-chart-1:        var(--color-teal-600);
+  --color-chart-1-active: var(--color-teal-700);
+  --color-chart-2:        var(--color-lime-600);
+  --color-chart-2-active: var(--color-lime-700);
+  --color-chart-3:        var(--color-pink-500);
+  --color-chart-3-active: var(--color-pink-600);
+  --color-chart-4:        var(--color-sky-600);
+  --color-chart-4-active: var(--color-sky-700);
+  --color-chart-5:        var(--color-purple-500);
+  --color-chart-5-active: var(--color-purple-600);
   --color-chart-6:        var(--color-blue-400);
   --color-chart-6-active: var(--color-blue-500);
-  --color-chart-7:        var(--color-emerald-400);
-  --color-chart-7-active: var(--color-emerald-500);
-  --color-chart-8:        var(--color-yellow-400);
-  --color-chart-8-active: var(--color-yellow-500);
+  --color-chart-7:        var(--color-emerald-600);
+  --color-chart-7-active: var(--color-emerald-700);
+  --color-chart-8:        var(--color-yellow-700);
+  --color-chart-8-active: var(--color-yellow-800);
   --color-chart-9:        var(--color-indigo-400);
   --color-chart-9-active: var(--color-indigo-500);
-  --color-chart-agents-bar:        var(--color-purple-300);
-  --color-chart-agents-bar-active: var(--color-purple-400);
+  --color-chart-agents-bar:        var(--color-purple-500);
+  --color-chart-agents-bar-active: var(--color-purple-600);
 
   /* Button gradients */
   --gradient-button-primary-default:  linear-gradient(180deg, var(--color-accent-500)    0%, var(--color-accent-600)    100%);
@@ -434,7 +434,7 @@
   --color-foreground-icon-primary:    var(--color-neutral-50);
   --color-foreground-icon-hover:      var(--color-white);
   --color-foreground-icon-error:      var(--color-red-400);
-  --color-foreground-icon-tertiary:   var(--color-neutral-600);
+  --color-foreground-icon-tertiary:   var(--color-neutral-500);
   --color-foreground-icon-quaternary: var(--color-neutral-700);
   --color-foreground-icon-disabled:   var(--color-neutral-800);
   --color-foreground-disabled:        var(--color-neutral-700);
@@ -445,10 +445,12 @@
 
   /* Text */
   --color-text-primary:  var(--color-neutral-50);
-  --color-text-tertiary: var(--color-neutral-600);
+  --color-text-secondary: var(--color-neutral-400);
+  --color-text-tertiary: color-mix(in srgb, var(--color-neutral-400) 70%, var(--color-neutral-500));
+  --color-text-placeholder: var(--color-neutral-400);
   --color-text-disabled: var(--color-neutral-800);
   --color-text-error-primary: var(--color-red-400);
-  --color-text-destructive: color-mix(in srgb, var(--color-red-500) 80%, var(--color-neutral-500));
+  --color-text-destructive: color-mix(in srgb, var(--color-red-400) 80%, var(--color-neutral-400));
   --color-input-disabled-text: color-mix(in srgb, var(--color-neutral-500) 40%, transparent);
 
   /* Background */
@@ -637,7 +639,22 @@
   --color-chart-cursor:  var(--color-neutral-700);
   --color-chart-neutral: var(--color-neutral-800);
   --color-chart-agents-bar:        var(--color-purple-500);
-  --color-chart-agents-bar-active: var(--color-purple-600);
+  --color-chart-agents-bar-active: var(--color-purple-400);
+  /* The light theme uses darker chart steps. The dark theme keeps the lighter steps. */
+  --color-chart-1:        var(--color-teal-400);
+  --color-chart-1-active: var(--color-teal-500);
+  --color-chart-2:        var(--color-lime-400);
+  --color-chart-2-active: var(--color-lime-500);
+  --color-chart-3:        var(--color-pink-400);
+  --color-chart-3-active: var(--color-pink-500);
+  --color-chart-4:        var(--color-sky-400);
+  --color-chart-4-active: var(--color-sky-500);
+  --color-chart-5:        var(--color-purple-400);
+  --color-chart-5-active: var(--color-purple-500);
+  --color-chart-7:        var(--color-emerald-400);
+  --color-chart-7-active: var(--color-emerald-500);
+  --color-chart-8:        var(--color-yellow-400);
+  --color-chart-8-active: var(--color-yellow-500);
 }
 
 /* Non-default accents (data-accent set by the accent engine) can land on a
