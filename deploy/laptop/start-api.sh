@@ -8,7 +8,7 @@ set -euo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 RUN="${MILK_RUN_DIR:-$HOME/Projects/milk-run}"
 PORT="${MILK_API_PORT:-8000}"
-CONSOLE_ORIGIN="${MILK_CONSOLE_ORIGIN:-https://milk-console.haath-se-online.workers.dev}"
+CONSOLE_ORIGIN="${MILK_CONSOLE_ORIGIN:-https://milk-console.hawthorn-labs.workers.dev}"
 export PATH="/opt/homebrew/bin:$PATH"
 mkdir -p "$RUN/media"
 

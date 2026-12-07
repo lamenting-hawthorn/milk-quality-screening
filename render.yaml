@@ -22,7 +22,7 @@ services:
           name: milk-db
           property: connectionString
       - key: DCS_CORS_ORIGINS
-        value: https://milk-console.haath-se-online.workers.dev   # the console on Cloudflare; add origins with commas
+        value: https://milk-console.hawthorn-labs.workers.dev   # the console on Cloudflare; add origins with commas
       - key: DCS_DECISION_SALT
         generateValue: true
       - key: DCS_REPORT_PROVIDERS
