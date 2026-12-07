@@ -15,7 +15,7 @@
     "gen:api": "node scripts/gen-api.mjs",
     "check:api-types": "node scripts/gen-api.mjs --check",
     "e2e": "bash e2e/run.sh",
-    "smoke": "python3 e2e/smoke.py"
+    "smoke": "bash e2e/smoke.sh"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
