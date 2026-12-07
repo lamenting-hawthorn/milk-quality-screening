@@ -1,11 +1,11 @@
-import { ArrowDown, ArrowUp } from 'lucide-react'
+import { RiArrowDownLine, RiArrowUpLine } from '@remixicon/react'
 import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { useAlerts, useConsoleMeta } from '../api/queries'
 import { useSession } from '../api/session'
 import { Callout, Chip, EmptyState, ErrorState, LoadingBlock, PageHeader, Panel, Segmented } from '@/components/kit'
 import { agoLong, isActive } from '@/lib/domain'
-import { cn } from '@/lib/utils'
+import { cx } from '@/utils/cx'
 
 type SortKey = 'name' | 'cases' | 'open' | 'rate'
 const CLASS_LABEL = { cow: 'Cow', buffalo: 'Buffalo', mixed: 'Mixed' } as const
@@ -43,9 +43,9 @@ export default function Societies() {
   if (meta.isLoading || alerts.isLoading) return <LoadingBlock rows={8} />
   if (meta.error || alerts.error) return <ErrorState error={meta.error ?? alerts.error} onRetry={() => alerts.refetch()} />
   const sortBtn = (key: SortKey, label: string, right = false) => (
-    <th scope="col" aria-sort={sort.key === key ? (sort.dir === 1 ? 'ascending' : 'descending') : 'none'} className={cn('h-8 px-3 font-medium', right && 'text-right')}>
-      <button className="t-fast inline-flex items-center gap-1 hover:text-foreground" onClick={() => setSort((s) => ({ key, dir: s.key === key ? (-s.dir as 1 | -1) : -1 }))}>
-        {label}{sort.key === key && (sort.dir === 1 ? <ArrowUp className="size-3" aria-hidden /> : <ArrowDown className="size-3" aria-hidden />)}
+    <th scope="col" aria-sort={sort.key === key ? (sort.dir === 1 ? 'ascending' : 'descending') : 'none'} className={cx('h-8 px-3 text-body-2-medium', right && 'text-right')}>
+      <button className="t-fast inline-flex items-center gap-1 hover:text-text-primary" onClick={() => setSort((s) => ({ key, dir: s.key === key ? (-s.dir as 1 | -1) : -1 }))}>
+        {label}{sort.key === key && (sort.dir === 1 ? <RiArrowUpLine className="size-3" aria-hidden /> : <RiArrowDownLine className="size-3" aria-hidden />)}
       </button>
     </th>
   )
@@ -60,22 +60,22 @@ export default function Societies() {
           {rows.length === 0 ? <EmptyState title="No society to show" figure="hub">Societies show here after they send records or have cases.</EmptyState> : tab === 'societies' ? (
             <Panel>
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[760px] text-[13px]">
-                  <thead className="border-b border-border text-left text-[12px] text-muted-foreground"><tr>
+                <table className="w-full min-w-[760px] text-body-2-regular">
+                  <thead className="border-b border-separator-border text-left text-caption-1-regular text-text-secondary"><tr>
                     {sortBtn('name', 'Society')}
-                    <th scope="col" className="h-8 px-3 font-medium">Milk class</th><th scope="col" className="h-8 px-3 font-medium">Analyser</th><th scope="col" className="h-8 px-3 font-medium">Route</th>
-                    {sortBtn('cases', 'Cases', true)}{sortBtn('open', 'Open', true)}{sortBtn('rate', 'Cases per 1,000 readings', true)}<th scope="col" className="h-8 px-3 text-right font-medium">Last case</th>
+                    <th scope="col" className="h-8 px-3 text-body-2-medium">Milk class</th><th scope="col" className="h-8 px-3 text-body-2-medium">Analyser</th><th scope="col" className="h-8 px-3 text-body-2-medium">Route</th>
+                    {sortBtn('cases', 'Cases', true)}{sortBtn('open', 'Open', true)}{sortBtn('rate', 'Cases per 1,000 readings', true)}<th scope="col" className="h-8 px-3 text-right text-body-2-medium">Last case</th>
                   </tr></thead>
                   <tbody>
                     {sorted.map(({ s, cases, open, rate, last }) => (
-                      <tr key={s.id} tabIndex={0} onClick={() => nav(`/cases?society=${s.id}`)} onKeyDown={(e) => e.key === 'Enter' && nav(`/cases?society=${s.id}`)} className="t-fast cursor-default border-b border-border/60 hover:bg-hover focus-visible:bg-hover">
-                        <td className="h-9 px-3"><span className="font-medium">{s.name}</span><span className="num ml-2 text-[12px] text-muted-foreground">{s.code}</span></td>
-                        <td className="px-3">{s.milk_class ? <Chip>{CLASS_LABEL[s.milk_class]}</Chip> : <span className="text-muted-foreground">—</span>}</td>
-                        <td className="num px-3 text-muted-foreground">{s.analyser ?? '—'}</td>
-                        <td className="num px-3 text-muted-foreground">{s.route_id ?? '—'}</td>
+                      <tr key={s.id} tabIndex={0} onClick={() => nav(`/cases?society=${s.id}`)} onKeyDown={(e) => e.key === 'Enter' && nav(`/cases?society=${s.id}`)} className="t-fast cursor-default border-b border-separator-border hover:bg-background-secondary-hover focus-visible:bg-background-secondary-hover">
+                        <td className="h-9 px-3"><span className="text-body-2-medium">{s.name}</span><span className="num ml-2 text-caption-1-regular text-text-secondary">{s.code}</span></td>
+                        <td className="px-3">{s.milk_class ? <Chip>{CLASS_LABEL[s.milk_class]}</Chip> : <span className="text-text-secondary">—</span>}</td>
+                        <td className="num px-3 text-text-secondary">{s.analyser ?? '—'}</td>
+                        <td className="num px-3 text-text-secondary">{s.route_id ?? '—'}</td>
                         <td className="num px-3 text-right">{cases}</td><td className="num px-3 text-right">{open}</td>
                         <td className="num px-3 text-right">{rate === null ? '—' : rate.toFixed(1)}</td>
-                        <td className="num px-3 text-right text-muted-foreground">{last ? agoLong(last) : '—'}</td>
+                        <td className="num px-3 text-right text-text-secondary">{last ? agoLong(last) : '—'}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -89,21 +89,21 @@ export default function Societies() {
                 const cases = list.reduce((n, r) => n + r.cases, 0)
                 return (
                   <Panel key={id} title={id === 'none' ? 'No route known' : `Route ${id}`} action={cluster ? <Chip tone={cluster.pattern === 'route' ? 'warn' : 'neutral'}>{cluster.pattern === 'common_mode' ? 'Common mode' : cluster.pattern === 'route' ? 'Route pattern' : 'Facility'}</Chip> : undefined}>
-                    <div className="flex flex-col gap-2 p-3 text-[12.5px]">
-                      {cluster && <p className="text-muted-foreground">{cluster.vehicle ? `Vehicle ${cluster.vehicle}. ` : ''}{cluster.note}</p>}
+                    <div className="flex flex-col gap-2 p-3 text-caption-1-regular">
+                      {cluster && <p className="text-text-secondary">{cluster.vehicle ? `Vehicle ${cluster.vehicle}. ` : ''}{cluster.note}</p>}
                       <ul className="flex flex-col gap-1">
                         {list.map(({ s, cases: c }) => (
-                          <li key={s.id}><Link to={`/cases?society=${s.id}`} className="t-fast flex items-center justify-between rounded px-1 py-0.5 hover:bg-hover"><span>{s.name}</span><span className="num text-muted-foreground">{c} cases</span></Link></li>
+                          <li key={s.id}><Link to={`/cases?society=${s.id}`} className="t-fast flex items-center justify-between rounded px-1 py-0.5 hover:bg-background-secondary-hover"><span>{s.name}</span><span className="num text-text-secondary">{c} cases</span></Link></li>
                         ))}
                       </ul>
-                      <div className="num border-t border-border pt-2 text-muted-foreground">{cases} cases{cluster ? `, ${cluster.pct_flagged}% of readings flagged` : ''}</div>
+                      <div className="num border-t border-separator-border pt-2 text-text-secondary">{cases} cases{cluster ? `, ${cluster.pct_flagged}% of readings flagged` : ''}</div>
                     </div>
                   </Panel>
                 )
               })}
             </div>
           )}
-          {mode === 'demo' && <p className="text-[11.5px] text-muted-foreground">Sample data: milk class, analyser and route are made up for this demo.</p>}
+          {mode === 'demo' && <p className="text-caption-2-regular text-text-secondary">Sample data: milk class, analyser and route are made up for this demo.</p>}
         </div>
       </div>
     </div>

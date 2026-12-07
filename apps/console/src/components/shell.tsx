@@ -1,21 +1,4 @@
-import {
-  Activity,
-  Building2,
-  ChevronsUpDown,
-  FileText,
-  FlaskConical,
-  Inbox,
-  LayoutDashboard,
-  LogOut,
-  Menu,
-  Microscope,
-  Moon,
-  Search,
-  Settings,
-  ShieldCheck,
-  Sun,
-  Tractor,
-} from 'lucide-react'
+import { RiBuilding2Line, RiDashboardLine, RiExpandUpDownLine, RiFileTextLine, RiFlaskLine, RiInboxLine, RiLogoutBoxRLine, RiMenuLine, RiMicroscopeLine, RiMoonLine, RiPulseLine, RiSearchLine, RiSettings3Line, RiShieldCheckLine, RiSunLine, RiTruckLine } from '@remixicon/react'
 import { CommandPalette as BoardPalette, CommandPaletteItem, CommandPaletteSection } from '@/components/base/command-palette/command-palette'
 import { Toaster } from '@/components/base/toast/toast'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
@@ -28,7 +11,7 @@ import { canUse, caseTitle, ROLE_LABEL, shortId, type Feature } from '@/lib/doma
 import { useHotkeys } from '@/lib/hotkeys'
 import { useI18n } from '../i18n'
 import { usePrefs } from '@/lib/prefs'
-import { cn } from '@/lib/utils'
+import { cx } from '@/utils/cx'
 import { BUILTIN_VIEWS, filterAlerts, parseView } from '@/lib/view'
 import { Dots } from './dots'
 import { Kbd, Mod } from './kit'
@@ -44,13 +27,13 @@ interface NavItem {
   seq: string
 }
 const NAV: NavItem[] = [
-  { feature: 'overview', to: '/', label: 'nav.overview', icon: LayoutDashboard, seq: 'g o' },
-  { feature: 'inbox', to: '/cases', label: 'nav.inbox', icon: Inbox, seq: 'g c' },
-  { feature: 'societies', to: '/societies', label: 'nav.societies', icon: Building2, seq: 'g s' },
-  { feature: 'lab', to: '/lab', label: 'nav.lab', icon: FlaskConical, seq: 'g l' },
-  { feature: 'reports', to: '/reports', label: 'nav.reports', icon: FileText, seq: 'g r' },
-  { feature: 'experiments', to: '/experiments', label: 'nav.experiments', icon: Microscope, seq: 'g e' },
-  { feature: 'devices', to: '/devices', label: 'nav.devices', icon: ShieldCheck, seq: 'g d' },
+  { feature: 'overview', to: '/', label: 'nav.overview', icon: RiDashboardLine, seq: 'g o' },
+  { feature: 'inbox', to: '/cases', label: 'nav.inbox', icon: RiInboxLine, seq: 'g c' },
+  { feature: 'societies', to: '/societies', label: 'nav.societies', icon: RiBuilding2Line, seq: 'g s' },
+  { feature: 'lab', to: '/lab', label: 'nav.lab', icon: RiFlaskLine, seq: 'g l' },
+  { feature: 'reports', to: '/reports', label: 'nav.reports', icon: RiFileTextLine, seq: 'g r' },
+  { feature: 'experiments', to: '/experiments', label: 'nav.experiments', icon: RiMicroscopeLine, seq: 'g e' },
+  { feature: 'devices', to: '/devices', label: 'nav.devices', icon: RiShieldCheckLine, seq: 'g d' },
 ]
 
 // ---- Extra commands that a page adds to the palette while it is open.
@@ -106,40 +89,40 @@ export function Shell() {
 
   return (
     <PaletteCtx.Provider value={api}>
-      <div className="flex h-full bg-background">
-        <a href="#main" className="sr-only z-[60] rounded bg-popover px-3 py-2 focus:not-sr-only focus:absolute focus:top-2 focus:left-2">
+      <div className="flex h-full bg-background-full">
+        <a href="#main" className="sr-only z-[60] rounded bg-background-primary-default px-3 py-2 focus:not-sr-only focus:absolute focus:top-2 focus:left-2">
           Skip to content
         </a>
-        <aside className="t-base hidden w-[56px] shrink-0 border-r border-sidebar-border bg-sidebar md:flex md:flex-col lg:w-[232px]" aria-label="Sidebar">
+        <aside className="t-base hidden w-[56px] shrink-0 border-r border-separator-border bg-background-secondary-default md:flex md:flex-col lg:w-[232px]" aria-label="Sidebar">
           <SidebarContent rail />
         </aside>
         <Dialog.Root open={sidebarOpen} onOpenChange={setSidebarOpen}>
           <Dialog.Portal>
             <Dialog.Backdrop className="fixed inset-0 z-40 bg-black/50 transition-opacity data-[ending-style]:opacity-0 data-[starting-style]:opacity-0 md:hidden" />
-            <Dialog.Popup aria-label="Navigation" className="fixed inset-y-0 left-0 z-50 flex w-[260px] flex-col border-r border-sidebar-border bg-sidebar outline-none transition-transform duration-150 data-[ending-style]:-translate-x-full data-[starting-style]:-translate-x-full md:hidden">
+            <Dialog.Popup aria-label="Navigation" className="fixed inset-y-0 left-0 z-50 flex w-[260px] flex-col border-r border-separator-border bg-background-secondary-default outline-none transition-transform duration-150 data-[ending-style]:-translate-x-full data-[starting-style]:-translate-x-full md:hidden">
               <Dialog.Title className="sr-only">Navigation</Dialog.Title>
               <SidebarContent />
             </Dialog.Popup>
           </Dialog.Portal>
         </Dialog.Root>
         <div className="flex min-w-0 flex-1 flex-col">
-          <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-3 md:hidden">
-            <button className="t-fast grid size-11 place-items-center rounded-[6px] hover:bg-hover" aria-label="Open navigation" onClick={() => setSidebarOpen(true)}>
-              <Menu className="size-4" aria-hidden />
+          <div className="flex h-12 shrink-0 items-center gap-2 border-b border-separator-border px-3 md:hidden">
+            <button className="t-fast grid size-11 place-items-center rounded-md hover:bg-background-secondary-hover" aria-label="Open navigation" onClick={() => setSidebarOpen(true)}>
+              <RiMenuLine className="size-4" aria-hidden />
             </button>
             <BrandMark />
-            <button className="t-fast ml-auto grid size-11 place-items-center rounded-[6px] hover:bg-hover" aria-label="Open command palette" onClick={() => setPaletteOpen(true)}>
-              <Search className="size-4" aria-hidden />
+            <button className="t-fast ml-auto grid size-11 place-items-center rounded-md hover:bg-background-secondary-hover" aria-label="Open command palette" onClick={() => setPaletteOpen(true)}>
+              <RiSearchLine className="size-4" aria-hidden />
             </button>
           </div>
           {mode === 'demo' && (
-            <div className="flex min-h-7 shrink-0 items-center justify-center gap-2 border-b border-border bg-brand-soft px-3 py-1 text-[12px]" data-testid="demo-banner">
-              <span className="font-medium text-brand">Sample data</span>
-              <span className="truncate text-muted-foreground max-sm:hidden">Synthetic cases. No real farmer, society or union. Nothing leaves this browser.</span>
+            <div className="flex min-h-7 shrink-0 items-center justify-center gap-2 border-b border-separator-border bg-status-blue-background px-3 py-1 text-caption-1-regular" data-testid="demo-banner">
+              <span className="text-status-blue-text text-body-2-medium">Sample data</span>
+              <span className="truncate text-text-secondary max-sm:hidden">Synthetic cases. No real farmer, society or union. Nothing leaves this browser.</span>
             </div>
           )}
           {!online && (
-            <div role="status" className="flex h-7 shrink-0 items-center justify-center border-b border-border bg-warn/10 text-[12px] text-warn">
+            <div role="status" className="flex h-7 shrink-0 items-center justify-center border-b border-separator-border bg-status-orange-background text-caption-1-regular text-status-orange-text">
               You are offline. The data shown may be old.
             </div>
           )}
@@ -158,7 +141,7 @@ export function Shell() {
 function BrandMark() {
   const { me } = useSession()
   return (
-    <div className="flex items-center gap-2 text-[13px] font-medium">
+    <div className="flex items-center gap-2 text-body-2-medium">
       <Dots pattern="orbit" size={18} lattice="circle" paused={false} />
       <span>Milk quality</span>
       <span className="sr-only">{ROLE_LABEL[me.role]}</span>
@@ -204,14 +187,14 @@ function SidebarContent({ rail = false }: { rail?: boolean }) {
                 to={n.to}
                 end={n.to === '/'}
                 className={({ isActive }) =>
-                  cn('t-fast group flex h-8 items-center gap-2 rounded-[6px] px-2 text-[13px] text-muted-foreground hover:bg-sidebar-accent hover:text-foreground max-md:h-11', railCenter, isActive && 'bg-sidebar-accent text-foreground')
+                  cx('t-fast group flex h-8 items-center gap-2 rounded-md px-2 text-body-2-regular text-text-secondary hover:bg-background-secondary-hover hover:text-text-primary max-md:h-11', railCenter, isActive && 'bg-background-secondary-hover text-text-primary')
                 }
               >
                 <n.icon className="size-[15px] shrink-0" aria-hidden />
-                <span className={cn('truncate', hideText)}>{t(n.label)}</span>
+                <span className={cx('truncate', hideText)}>{t(n.label)}</span>
                 <span className="ml-auto hidden gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 xl:flex" aria-hidden>
                   {n.seq.split(' ').map((k) => (
-                    <Kbd key={k} className="h-4 min-w-4 text-[10px]">{k}</Kbd>
+                    <Kbd key={k} className="h-4 min-w-4 text-caption-2-regular">{k}</Kbd>
                   ))}
                 </span>
               </NavLink>
@@ -220,7 +203,7 @@ function SidebarContent({ rail = false }: { rail?: boolean }) {
         </ul>
         {canSeeViews && (
           <div className={rail ? 'max-lg:hidden' : undefined}>
-            <div className="mt-4 mb-1 px-2 text-[11.5px] font-medium text-muted-foreground">Views</div>
+            <div className="mt-4 mb-1 px-2 text-caption-2-medium text-text-secondary">Views</div>
             <ul className="flex flex-col gap-px" aria-label="Saved views">
               {BUILTIN_VIEWS.map((v) => {
                 const n = count(v.query)
@@ -230,21 +213,21 @@ function SidebarContent({ rail = false }: { rail?: boolean }) {
                     <button
                       onClick={() => nav(`/cases?${v.query}`)}
                       aria-current={active ? 'page' : undefined}
-                      className={cn('t-fast flex h-7 w-full items-center gap-2 rounded-[6px] px-2 text-left text-[12.5px] text-muted-foreground hover:bg-sidebar-accent hover:text-foreground', active && 'bg-sidebar-accent text-foreground')}
+                      className={cx('t-fast flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-caption-1-regular text-text-secondary hover:bg-background-secondary-hover hover:text-text-primary', active && 'bg-background-secondary-hover text-text-primary')}
                     >
                       <span className="truncate">{v.name}</span>
-                      {n !== null && <span className="num ml-auto text-[11.5px] text-muted-foreground">{n}</span>}
+                      {n !== null && <span className="num ml-auto text-caption-2-regular text-text-secondary">{n}</span>}
                     </button>
                   </li>
                 )
               })}
               {views.map((v) => (
                 <li key={v.id} className="group/view relative">
-                  <button onClick={() => nav(`/cases?${v.query}`)} className="t-fast flex h-7 w-full items-center gap-2 rounded-[6px] px-2 text-left text-[12.5px] text-muted-foreground hover:bg-sidebar-accent hover:text-foreground">
+                  <button onClick={() => nav(`/cases?${v.query}`)} className="t-fast flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-caption-1-regular text-text-secondary hover:bg-background-secondary-hover hover:text-text-primary">
                     <span className="truncate">{v.name}</span>
-                    {count(v.query) !== null && <span className="num ml-auto text-[11.5px]">{count(v.query)}</span>}
+                    {count(v.query) !== null && <span className="num ml-auto text-caption-2-regular">{count(v.query)}</span>}
                   </button>
-                  <button aria-label={`Remove view ${v.name}`} onClick={() => removeView(v.id)} className="absolute top-1 right-1 hidden size-5 place-items-center rounded bg-sidebar text-[11px] text-muted-foreground group-focus-within/view:grid group-hover/view:grid hover:text-foreground">
+                  <button aria-label={`Remove view ${v.name}`} onClick={() => removeView(v.id)} className="absolute top-1 right-1 hidden size-5 place-items-center rounded bg-background-secondary-default text-caption-2-regular text-text-secondary group-focus-within/view:grid group-hover/view:grid hover:text-text-primary">
                     ×
                   </button>
                 </li>
@@ -253,15 +236,15 @@ function SidebarContent({ rail = false }: { rail?: boolean }) {
           </div>
         )}
       </nav>
-      <div className="flex flex-col gap-1 border-t border-sidebar-border p-2">
-        <NavLink to="/settings" className={({ isActive }) => cn('t-fast flex h-8 items-center gap-2 rounded-[6px] px-2 text-[13px] text-muted-foreground hover:bg-sidebar-accent hover:text-foreground max-md:h-11', railCenter, isActive && 'bg-sidebar-accent text-foreground')}>
-          <Settings className="size-[15px]" aria-hidden /> <span className={hideText}>{t('nav.settings')}</span>
+      <div className="flex flex-col gap-1 border-t border-separator-border p-2">
+        <NavLink to="/settings" className={({ isActive }) => cx('t-fast flex h-8 items-center gap-2 rounded-md px-2 text-body-2-regular text-text-secondary hover:bg-background-secondary-hover hover:text-text-primary max-md:h-11', railCenter, isActive && 'bg-background-secondary-hover text-text-primary')}>
+          <RiSettings3Line className="size-[15px]" aria-hidden /> <span className={hideText}>{t('nav.settings')}</span>
         </NavLink>
-        <div className={cn('flex items-center gap-2 px-2 py-1 text-[12px] text-muted-foreground', rail && 'max-lg:flex-col')} role="status">
-          <Dots pattern="heartbeat" size={16} lattice="circle" paused={!online || alerts.isFetching === false} color={online ? 'var(--brand)' : 'var(--p4)'} />
+        <div className={cx('flex items-center gap-2 px-2 py-1 text-caption-1-regular text-text-secondary', rail && 'max-lg:flex-col')} role="status">
+          <Dots pattern="heartbeat" size={16} lattice="circle" paused={!online || alerts.isFetching === false} color={online ? 'var(--color-accent-500)' : 'var(--color-status-orange-text)'} />
           <span className={hideText}>{!online ? 'Offline' : alerts.isFetching ? 'Syncing' : mode === 'demo' ? 'Sample data' : 'Up to date'}</span>
-          <button onClick={signOut} className="t-fast ml-auto grid size-6 place-items-center rounded hover:bg-sidebar-accent hover:text-foreground max-md:size-11 max-lg:ml-0" aria-label="Sign out">
-            <LogOut className="size-3.5" aria-hidden />
+          <button onClick={signOut} className="t-fast ml-auto grid size-6 place-items-center rounded hover:bg-background-secondary-hover hover:text-text-primary max-md:size-11 max-lg:ml-0" aria-label="Sign out">
+            <RiLogoutBoxRLine className="size-3.5" aria-hidden />
           </button>
         </div>
       </div>
@@ -294,35 +277,35 @@ function WorkspaceSwitcher({ rail = false }: { rail?: boolean }) {
         onClick={() => setOpen((o) => !o)}
         aria-haspopup="menu"
         aria-expanded={open}
-        className={cn('t-fast flex h-10 w-full items-center gap-2 rounded-[6px] px-2 text-left hover:bg-sidebar-accent', rail && 'max-lg:justify-center max-lg:px-0')}
+        className={cx('t-fast flex h-10 w-full items-center gap-2 rounded-md px-2 text-left hover:bg-background-secondary-hover', rail && 'max-lg:justify-center max-lg:px-0')}
       >
-        <span className="grid size-6 shrink-0 place-items-center rounded-[6px] bg-brand-soft"><Dots pattern="orbit" size={16} lattice="circle" /></span>
-        <span className={cn('min-w-0 flex-1 leading-tight', rail && 'max-lg:hidden')}>
-          <span className="block truncate text-[13px] font-medium">{union}</span>
-          <span className="block truncate text-[11.5px] text-muted-foreground">{ROLE_LABEL[me.role]} · {scope}</span>
+        <span className="grid size-6 shrink-0 place-items-center rounded-md bg-status-blue-background"><Dots pattern="orbit" size={16} lattice="circle" /></span>
+        <span className={cx('min-w-0 flex-1 leading-tight', rail && 'max-lg:hidden')}>
+          <span className="block truncate text-body-2-medium">{union}</span>
+          <span className="block truncate text-caption-2-regular text-text-secondary">{ROLE_LABEL[me.role]} · {scope}</span>
         </span>
-        <ChevronsUpDown className={cn('size-3.5 text-muted-foreground', rail && 'max-lg:hidden')} aria-hidden />
+        <RiExpandUpDownLine className={cx('size-3.5 text-text-secondary', rail && 'max-lg:hidden')} aria-hidden />
       </button>
       {open && (
-        <div role="menu" className="absolute top-12 right-2 left-2 z-30 min-w-[220px] rounded-[8px] border border-border bg-popover p-1 shadow-xl">
-          <div className="px-2 py-1 text-[11.5px] text-muted-foreground">Workspace</div>
-          <div role="menuitem" aria-current="true" className="flex h-8 items-center gap-2 rounded-[5px] bg-hover px-2 text-[13px]">
-            <Tractor className="size-3.5" aria-hidden /> {union}
+        <div role="menu" className="absolute top-12 right-2 left-2 z-30 min-w-[220px] rounded-xl border border-separator-border bg-background-primary-default p-1 shadow-xl">
+          <div className="px-2 py-1 text-caption-2-regular text-text-secondary">Workspace</div>
+          <div role="menuitem" aria-current="true" className="flex h-8 items-center gap-2 rounded-md bg-background-secondary-hover px-2 text-body-2-regular">
+            <RiTruckLine className="size-3.5" aria-hidden /> {union}
           </div>
           {mode === 'demo' && (
             <>
-              <div className="px-2 pt-2 pb-1 text-[11.5px] text-muted-foreground">View sample data as</div>
+              <div className="px-2 pt-2 pb-1 text-caption-2-regular text-text-secondary">View sample data as</div>
               {(Object.keys(DEMO_KEYS) as Role[]).filter((r) => r !== 'device').map((r) => (
-                <button key={r} role="menuitemradio" aria-checked={r === me.role} onClick={() => { setOpen(false); void signIn({ mode: 'demo', role: r }) }} className="t-fast flex h-8 w-full items-center rounded-[5px] px-2 text-[13px] hover:bg-hover">
+                <button key={r} role="menuitemradio" aria-checked={r === me.role} onClick={() => { setOpen(false); void signIn({ mode: 'demo', role: r }) }} className="t-fast flex h-8 w-full items-center rounded-md px-2 text-body-2-regular hover:bg-background-secondary-hover">
                   {ROLE_LABEL[r]}
-                  {r === me.role && <span className="ml-auto text-[11.5px] text-muted-foreground">current</span>}
+                  {r === me.role && <span className="ml-auto text-caption-2-regular text-text-secondary">current</span>}
                 </button>
               ))}
             </>
           )}
           <div className="my-1 h-px bg-border" />
-          <button role="menuitem" onClick={signOut} className="t-fast flex h-8 w-full items-center gap-2 rounded-[5px] px-2 text-[13px] hover:bg-hover">
-            <LogOut className="size-3.5" aria-hidden /> Sign in with another key
+          <button role="menuitem" onClick={signOut} className="t-fast flex h-8 w-full items-center gap-2 rounded-md px-2 text-body-2-regular hover:bg-background-secondary-hover">
+            <RiLogoutBoxRLine className="size-3.5" aria-hidden /> Sign in with another key
           </button>
         </div>
       )}
@@ -367,7 +350,7 @@ function PaletteHost({ open, onOpenChange, extra }: { open: boolean; onOpenChang
       {cases.length > 0 && (
         <CommandPaletteSection title="Cases">
           {cases.map((a) => (
-            <CommandPaletteItem key={a.id} id={add(`case:${a.id}`, go(`/cases/${a.id}`))} icon={Inbox} description={societyName(a.society_id)} textValue={`${shortId(a.id)} ${caseTitle(a)} ${farmers.byId.get(a.farmer_id) ?? ''} ${societyName(a.society_id)}`}>
+            <CommandPaletteItem key={a.id} id={add(`case:${a.id}`, go(`/cases/${a.id}`))} icon={RiInboxLine} description={societyName(a.society_id)} textValue={`${shortId(a.id)} ${caseTitle(a)} ${farmers.byId.get(a.farmer_id) ?? ''} ${societyName(a.society_id)}`}>
               {shortId(a.id)} {caseTitle(a)}
             </CommandPaletteItem>
           ))}
@@ -388,21 +371,21 @@ function PaletteHost({ open, onOpenChange, extra }: { open: boolean; onOpenChang
             {t(n.label)}
           </CommandPaletteItem>
         ))}
-        <CommandPaletteItem id={add('go:/settings', go('/settings'))} icon={Settings} textValue="go settings">{t('nav.settings')}</CommandPaletteItem>
+        <CommandPaletteItem id={add('go:/settings', go('/settings'))} icon={RiSettings3Line} textValue="go settings">{t('nav.settings')}</CommandPaletteItem>
       </CommandPaletteSection>
       {canUse(me.role, 'inbox') && (
         <CommandPaletteSection title="Views">
           {[...BUILTIN_VIEWS, ...views].map((v) => (
-            <CommandPaletteItem key={v.id} id={add(`view:${v.id}`, go(`/cases?${v.query}`))} icon={Activity} textValue={`view ${v.name}`}>{v.name}</CommandPaletteItem>
+            <CommandPaletteItem key={v.id} id={add(`view:${v.id}`, go(`/cases?${v.query}`))} icon={RiPulseLine} textValue={`view ${v.name}`}>{v.name}</CommandPaletteItem>
           ))}
-          <CommandPaletteItem id={add('view:all', go('/cases'))} icon={Inbox} textValue="view all cases">All cases</CommandPaletteItem>
+          <CommandPaletteItem id={add('view:all', go('/cases'))} icon={RiInboxLine} textValue="view all cases">All cases</CommandPaletteItem>
         </CommandPaletteSection>
       )}
       <CommandPaletteSection title="Preferences">
-        <CommandPaletteItem id={add('theme', () => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark'))} icon={resolvedTheme === 'dark' ? Sun : Moon} description={`now ${theme}`} textValue="toggle theme dark light">
+        <CommandPaletteItem id={add('theme', () => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark'))} icon={resolvedTheme === 'dark' ? RiSunLine : RiMoonLine} description={`now ${theme}`} textValue="toggle theme dark light">
           Switch to {resolvedTheme === 'dark' ? 'light' : 'dark'} theme
         </CommandPaletteItem>
-        <CommandPaletteItem id={add('signout', () => signOut())} icon={LogOut} textValue="sign out">Sign out</CommandPaletteItem>
+        <CommandPaletteItem id={add('signout', () => signOut())} icon={RiLogoutBoxRLine} textValue="sign out">Sign out</CommandPaletteItem>
       </CommandPaletteSection>
     </BoardPalette>
   )

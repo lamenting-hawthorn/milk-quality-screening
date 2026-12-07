@@ -4,7 +4,7 @@ import { parseBaseUrl } from '../api/client'
 import { Callout, Chip, Field, inputClass, Kbd, PageHeader, Panel, Choice } from '@/components/kit'
 import { Mod } from '@/components/kit'
 import { SHORTCUT_GROUPS } from '@/components/shortcut-sheet'
-import { Button } from '@/components/ui/button'
+import { Button } from '@/components/base/buttons/button'
 import { LANGS, useI18n, type Lang } from '../i18n'
 import { ROLE_LABEL } from '@/lib/domain'
 import { usePrefs, type ThemePref } from '@/lib/prefs'
@@ -24,24 +24,24 @@ export default function Settings() {
       <div className="min-h-0 flex-1 overflow-auto p-4">
         <div className="mx-auto flex max-w-[760px] flex-col gap-4">
           <Panel title="Session">
-            <dl className="grid grid-cols-[160px_1fr] gap-y-2 p-3 text-[13px]">
-              <dt className="text-muted-foreground">Role</dt><dd>{ROLE_LABEL[me.role]}</dd>
-              <dt className="text-muted-foreground">Scope</dt><dd>{me.society_name ?? (me.society_id ? 'One society' : 'All societies of the union')}</dd>
-              <dt className="text-muted-foreground">Data</dt><dd>{mode === 'demo' ? <Chip tone="brand">Sample data</Chip> : 'Live server'}</dd>
-              <dt className="text-muted-foreground">API key</dt><dd className="text-muted-foreground">Kept in this tab only. It ends when you close the tab or sign out.</dd>
+            <dl className="grid grid-cols-[160px_1fr] gap-y-2 p-3 text-body-2-regular">
+              <dt className="text-text-secondary">Role</dt><dd>{ROLE_LABEL[me.role]}</dd>
+              <dt className="text-text-secondary">Scope</dt><dd>{me.society_name ?? (me.society_id ? 'One society' : 'All societies of the union')}</dd>
+              <dt className="text-text-secondary">Data</dt><dd>{mode === 'demo' ? <Chip tone="brand">Sample data</Chip> : 'Live server'}</dd>
+              <dt className="text-text-secondary">API key</dt><dd className="text-text-secondary">Kept in this tab only. It ends when you close the tab or sign out.</dd>
             </dl>
-            <div className="border-t border-border p-3"><Button size="sm" variant="outline" onClick={signOut}>Sign out</Button></div>
+            <div className="border-t border-separator-border p-3"><Button size="small" variant="secondary" onClick={signOut}>Sign out</Button></div>
           </Panel>
           <Panel title="API address">
             <div className="flex flex-col gap-2 p-3">
               <Field label="Base URL" htmlFor="set-base" hint={mode === 'demo' ? 'Sample data does not use a server.' : 'Applies at the next sign-in. The page security policy lists the servers that the build allows.'}>
                 <div className="flex gap-2">
                   <input id="set-base" className={inputClass} value={base} onChange={(e) => { setBase(e.target.value); setSaved(false) }} disabled={mode === 'demo'} aria-invalid={!valid} />
-                  <Button size="sm" disabled={!valid || mode === 'demo'} onClick={() => { storeBaseUrl(base); setSaved(true) }}>Save</Button>
+                  <Button size="small" disabled={!valid || mode === 'demo'} onClick={() => { storeBaseUrl(base); setSaved(true) }}>Save</Button>
                 </div>
               </Field>
-              {!valid && <p role="alert" className="text-[12px] text-p5">Use https://. http:// is allowed for localhost. Do not put a user name or password in the address.</p>}
-              {saved && <p role="status" className="text-[12px] text-ok">Saved. Sign in again to use it.</p>}
+              {!valid && <p role="alert" className="text-caption-1-regular text-status-rose-text">Use https://. http:// is allowed for localhost. Do not put a user name or password in the address.</p>}
+              {saved && <p role="status" className="text-caption-1-regular text-status-lime-text">Saved. Sign in again to use it.</p>}
             </div>
           </Panel>
           <Panel title="Appearance and language">
@@ -51,11 +51,11 @@ export default function Settings() {
               {current && !current.reviewed && <div className="sm:col-span-2"><Callout tone="warn" title="Draft translation">Only a few strings are translated. A native speaker has not reviewed them. The rest of the console stays in English.</Callout></div>}
             </div>
           </Panel>
-          <Panel title="Keyboard shortcuts" action={<span className="text-[11.5px] text-muted-foreground">Press <Kbd>?</Kbd> anywhere. <Kbd><Mod /></Kbd> <Kbd>K</Kbd> opens the palette.</span>}>
+          <Panel title="Keyboard shortcuts" action={<span className="text-caption-2-regular text-text-secondary">Press <Kbd>?</Kbd> anywhere. <Kbd><Mod /></Kbd> <Kbd>K</Kbd> opens the palette.</span>}>
             <div className="grid gap-4 p-3 sm:grid-cols-2">
               {SHORTCUT_GROUPS.map((g) => (
-                <section key={g.title}><h3 className="mb-1 text-[12px] font-medium text-muted-foreground">{g.title}</h3>
-                  <ul>{g.rows.map((r) => <li key={r.label} className="flex h-7 items-center justify-between gap-2 text-[12.5px]"><span>{r.label}</span><span className="flex gap-1">{r.keys.map((k) => <Kbd key={k}>{k === 'mod' ? <Mod /> : k}</Kbd>)}</span></li>)}</ul>
+                <section key={g.title}><h3 className="mb-1 text-caption-1-medium text-text-secondary">{g.title}</h3>
+                  <ul>{g.rows.map((r) => <li key={r.label} className="flex h-7 items-center justify-between gap-2 text-caption-1-regular"><span>{r.label}</span><span className="flex gap-1">{r.keys.map((k) => <Kbd key={k}>{k === 'mod' ? <Mod /> : k}</Kbd>)}</span></li>)}</ul>
                 </section>
               ))}
             </div>

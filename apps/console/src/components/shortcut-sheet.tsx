@@ -48,10 +48,10 @@ export function ShortcutSheet({ open, onOpenChange, groups }: { open: boolean; o
       <div className="grid gap-5 sm:grid-cols-2">
         {groups.map((g) => (
           <section key={g.title}>
-            <h3 className="mb-1.5 text-[12px] font-medium text-muted-foreground">{g.title}</h3>
+            <h3 className="mb-1.5 text-caption-1-medium text-text-secondary">{g.title}</h3>
             <ul className="flex flex-col">
               {g.rows.map((r) => (
-                <li key={r.label} className="flex h-7 items-center justify-between gap-3 text-[12.5px]">
+                <li key={r.label} className="flex h-7 items-center justify-between gap-3 text-caption-1-regular">
                   <span>{r.label}</span>
                   <span className="flex shrink-0 gap-1">
                     {r.keys.map((k) => (

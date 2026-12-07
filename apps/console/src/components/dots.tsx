@@ -36,7 +36,7 @@ export interface DotsProps {
 }
 
 /** Static dots. They use the same lattice size, with a fixed pattern of light. */
-export function StaticDots({ cols = 5, rows = 5, size = 20, color = 'var(--brand)', value = 0.6, className }: { cols?: number; rows?: number; size?: number; color?: string; value?: number; className?: string }) {
+export function StaticDots({ cols = 5, rows = 5, size = 20, color = 'var(--color-accent-500)', value = 0.6, className }: { cols?: number; rows?: number; size?: number; color?: string; value?: number; className?: string }) {
   const cells = useMemo(
     () =>
       Array.from({ length: cols * rows }, (_, i) => {
@@ -69,7 +69,7 @@ class Guard extends Component<{ fallback: ReactNode; children: ReactNode }, { fa
   }
 }
 
-export function Dots({ pattern = 'orbit', lattice, size = 20, color = 'var(--brand)', value, paused, className, ariaHidden = true, label }: DotsProps) {
+export function Dots({ pattern = 'orbit', lattice, size = 20, color = 'var(--color-accent-500)', value, paused, className, ariaHidden = true, label }: DotsProps) {
   const reduced = usePrefersReducedMotion()
   const spec = typeof lattice === 'object' ? lattice : undefined
   const fallback = <StaticDots cols={spec?.cols ?? 5} rows={spec?.rows ?? 5} size={size} color={color} value={value ?? 0.6} className={className} />

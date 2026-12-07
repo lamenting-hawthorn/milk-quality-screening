@@ -1,4 +1,4 @@
-import { ArrowUpRight, Check, FlaskConical, RotateCcw, Stethoscope, X } from 'lucide-react'
+import { RiArrowRightUpLine, RiCheckLine, RiCloseLine, RiFlaskLine, RiRestartLine, RiStethoscopeLine } from '@remixicon/react'
 import { useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import type { Alert, AlertAction, AlertStatus, AuditEntry, CollectionRecord, LabResult, RapidTest } from '../api/types'
@@ -8,12 +8,12 @@ import { useCaseActions } from './action-dialog'
 import { EscalatedMark, PriorityIcon, StatusIcon } from './icons'
 import { Callout, Chip, ErrorState, Panel, Skeleton } from './kit'
 import { Picker, type PickerItem } from './picker'
-import { Button } from '@/components/ui/button'
+import { Button } from '@/components/base/buttons/button'
 import {
   ACTION_FOR_TARGET, ACTION_LABEL, actionBlocker, agoLong, fmtDateTime, fmtDay, median, NEXT_ACTION_LABEL, PRIORITY_LABEL, pct,
   reasonCodes, REASON_TEXT, RESOLUTION_LABEL, ROLE_LABEL, shortId, signedPct, STATUSES, STATUS_LABEL, priorityOf,
 } from '@/lib/domain'
-import { cn } from '@/lib/utils'
+import { cx } from '@/utils/cx'
 
 // ---------------------------------------------------------------- pickers
 /** Change the status. Each choice opens the confirm dialog. Choices that the rules block show the reason. */
@@ -48,7 +48,7 @@ export function StatusPicker({ alert, open, onOpenChange, anchor, compact = true
         )
       }
       triggerLabel={`Status: ${STATUS_LABEL[alert.status]}. Change status`}
-      triggerClassName={cn('t-fast grid place-items-center rounded-[5px] hover:bg-hover aria-expanded:bg-hover', compact ? 'size-6' : 'h-7 px-2 text-[12.5px]')}
+      triggerClassName={cx('t-fast grid place-items-center rounded-md hover:bg-background-secondary-hover aria-expanded:bg-background-secondary-hover', compact ? 'size-6' : 'h-7 px-2 text-caption-1-regular')}
       footer="A person confirms each change."
     />
   )
@@ -93,44 +93,44 @@ export function DecisionCard({ alert }: { alert: Alert }) {
   if (!d) {
     return (
       <Panel title="Decision layer">
-        <p className="px-3 py-3 text-[12.5px] text-muted-foreground">No decision-layer note on this case. The priority comes from the screening engine alone ({alert.severity}).</p>
+        <p className="px-3 py-3 text-caption-1-regular text-text-secondary">No decision-layer note on this case. The priority comes from the screening engine alone ({alert.severity}).</p>
       </Panel>
     )
   }
   const engineAction = NEXT_ACTION_LABEL[d.engine_next_action]
   return (
-    <Panel title="Decision-layer suggestion" action={<span className="text-[11.5px] text-muted-foreground">{d.backend} · {d.model_version}</span>}>
+    <Panel title="Decision-layer suggestion" action={<span className="text-caption-2-regular text-text-secondary">{d.backend} · {d.model_version}</span>}>
       <div className="flex flex-col gap-3 px-3 py-3">
         {d.escalate_to_human && (
-          <div className="flex gap-2 rounded-[6px] border border-brand/30 bg-brand-soft px-3 py-2 text-[12.5px]" data-testid="escalated-banner">
+          <div className="flex gap-2 rounded-md border border-status-blue-text/30 bg-status-blue-background px-3 py-2 text-caption-1-regular" data-testid="escalated-banner">
             <EscalatedMark className="mt-0.5" />
             <div>
-              <div className="font-medium text-brand">Escalated to a person</div>
-              <div className="text-muted-foreground">The layer is not sure enough to suggest less. The engine values stand. A person must look at this case.</div>
+              <div className="text-status-blue-text text-body-2-medium">Escalated to a person</div>
+              <div className="text-text-secondary">The layer is not sure enough to suggest less. The engine values stand. A person must look at this case.</div>
             </div>
           </div>
         )}
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-[12.5px]">
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-caption-1-regular">
           <div>
-            <dt className="text-muted-foreground">Suggested priority</dt>
-            <dd className="mt-0.5 flex items-center gap-1.5 font-medium"><PriorityIcon priority={d.priority} /> {PRIORITY_LABEL[d.priority]}</dd>
+            <dt className="text-text-secondary">Suggested priority</dt>
+            <dd className="mt-0.5 flex items-center gap-1.5 text-body-2-medium"><PriorityIcon priority={d.priority} /> {PRIORITY_LABEL[d.priority]}</dd>
           </div>
           <div>
-            <dt className="text-muted-foreground">Next action</dt>
-            <dd className="mt-0.5 flex items-center gap-1.5 font-medium"><Stethoscope className="size-3.5 text-muted-foreground" aria-hidden /> {NEXT_ACTION_LABEL[d.next_action]}</dd>
+            <dt className="text-text-secondary">Next action</dt>
+            <dd className="mt-0.5 flex items-center gap-1.5 text-body-2-medium"><RiStethoscopeLine className="size-3.5 text-text-secondary" aria-hidden /> {NEXT_ACTION_LABEL[d.next_action]}</dd>
           </div>
           <div className="col-span-2">
-            <dt className="flex justify-between text-muted-foreground"><span>Confidence</span><span className="num text-foreground">{pct(d.confidence)}</span></dt>
+            <dt className="flex justify-between text-text-secondary"><span>Confidence</span><span className="num text-text-primary">{pct(d.confidence)}</span></dt>
             <dd className="mt-1">
-              <div className="h-1.5 overflow-hidden rounded-full bg-muted" role="meter" aria-label="Confidence" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(d.confidence * 100)}>
-                <div className={cn('h-full rounded-full', d.confidence >= 0.6 ? 'bg-brand' : 'bg-p4')} style={{ width: `${d.confidence * 100}%` }} />
+              <div className="h-1.5 overflow-hidden rounded-full bg-background-secondary-default" role="meter" aria-label="Confidence" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(d.confidence * 100)}>
+                <div className={cx('h-full rounded-full', d.confidence >= 0.6 ? 'bg-accent-600' : 'bg-status-orange-background')} style={{ width: `${d.confidence * 100}%` }} />
               </div>
-              <div className="mt-1 text-[11.5px] text-muted-foreground">Below 60% the layer sends the case to a person.</div>
+              <div className="mt-1 text-caption-2-regular text-text-secondary">Below 60% the layer sends the case to a person.</div>
             </dd>
           </div>
         </dl>
         {(d.lowered || d.engine_priority !== d.priority || d.engine_next_action !== d.next_action) && (
-          <p className="text-[12px] text-muted-foreground">
+          <p className="text-caption-1-regular text-text-secondary">
             The engine said {PRIORITY_LABEL[d.engine_priority]} and “{engineAction}”. The layer may lower these within limits. It never raises them.
           </p>
         )}
@@ -158,8 +158,8 @@ export function Reasons({ alert }: { alert: Alert }) {
   const codes = reasonCodes(alert)
   return (
     <Panel title="Why it was flagged">
-      <ul className="flex flex-col gap-1.5 px-3 py-3 text-[13px]">
-        {codes.length === 0 && <li className="text-muted-foreground">The engine gave no reason code.</li>}
+      <ul className="flex flex-col gap-1.5 px-3 py-3 text-body-2-regular">
+        {codes.length === 0 && <li className="text-text-secondary">The engine gave no reason code.</li>}
         {codes.map((c) => (
           <li key={c} className="flex gap-2"><span className="mt-[7px] size-1 shrink-0 rounded-full bg-muted-foreground" aria-hidden />{REASON_TEXT[c]}</li>
         ))}
@@ -188,9 +188,9 @@ function Sparkline({ values, today, band }: { values: number[]; today: number; b
   const path = values.map((v, i) => `${i === 0 ? 'M' : 'L'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join(' ')
   return (
     <svg viewBox={`0 0 ${w} ${h}`} className="h-11 w-full" preserveAspectRatio="none" aria-hidden>
-      <rect x="0" y={y(band[1])} width={w} height={Math.max(1, y(band[0]) - y(band[1]))} fill="var(--brand)" opacity="0.12" />
-      <path d={path} fill="none" stroke="var(--muted-foreground)" strokeWidth="1.2" vectorEffect="non-scaling-stroke" />
-      <circle cx={x(values.length)} cy={y(today)} r="3.2" fill="var(--p5)" />
+      <rect x="0" y={y(band[1])} width={w} height={Math.max(1, y(band[0]) - y(band[1]))} fill="var(--color-accent-500)" opacity="0.12" />
+      <path d={path} fill="none" stroke="var(--color-text-secondary)" strokeWidth="1.2" vectorEffect="non-scaling-stroke" />
+      <circle cx={x(values.length)} cy={y(today)} r="3.2" fill="var(--color-status-rose-text)" />
     </svg>
   )
 }
@@ -208,7 +208,7 @@ export function Measurements({ alert }: { alert: Alert }) {
   }, [hist.data, alert.shift, alert.record_id])
 
   return (
-    <Panel title="Measurements against the usual" action={code ? <span className="num text-[11.5px] text-muted-foreground">Farmer {code}, {alert.shift} shift</span> : undefined}>
+    <Panel title="Measurements against the usual" action={code ? <span className="num text-caption-2-regular text-text-secondary">Farmer {code}, {alert.shift} shift</span> : undefined}>
       {hist.isLoading && farmers.isLoading ? (
         <div className="grid grid-cols-2 gap-3 p-3">{METRICS.map((m) => <Skeleton key={m.key} className="h-20" />)}</div>
       ) : (
@@ -222,25 +222,25 @@ export function Measurements({ alert }: { alert: Alert }) {
               const today = series.today[m.key as keyof CollectionRecord] as number
               const delta = (today - med) / med
               return (
-                <div key={m.key} className="bg-card p-2.5" aria-label={`${m.label} ${today.toFixed(m.digits)}${m.unit}, usual ${med.toFixed(m.digits)}, ${signedPct(delta)}`}>
-                  <div className="flex items-baseline justify-between text-[12px] text-muted-foreground"><span>{m.label}</span><span className={cn('num', Math.abs(delta) > 0.03 ? 'font-medium text-p5' : '')}>{signedPct(delta)}</span></div>
-                  <div className="num text-[16px] font-medium">{today.toFixed(m.digits)}<span className="text-[12px] text-muted-foreground">{m.unit}</span></div>
+                <div key={m.key} className="bg-background-primary-default p-2.5" aria-label={`${m.label} ${today.toFixed(m.digits)}${m.unit}, usual ${med.toFixed(m.digits)}, ${signedPct(delta)}`}>
+                  <div className="flex items-baseline justify-between text-caption-1-regular text-text-secondary"><span>{m.label}</span><span className={cx('num', Math.abs(delta) > 0.03 ? 'text-status-rose-text text-body-2-medium' : '')}>{signedPct(delta)}</span></div>
+                  <div className="num text-headline-medium">{today.toFixed(m.digits)}<span className="text-caption-1-regular text-text-secondary">{m.unit}</span></div>
                   <Sparkline values={prior} today={today} band={[med - 1.5 * mad, med + 1.5 * mad]} />
-                  <div className="num text-[11.5px] text-muted-foreground">Usual {med.toFixed(m.digits)}{m.unit}</div>
+                  <div className="num text-caption-2-regular text-text-secondary">Usual {med.toFixed(m.digits)}{m.unit}</div>
                 </div>
               )
             }
             return (
-              <div key={m.key} className="bg-card p-2.5">
-                <div className="flex items-baseline justify-between text-[12px] text-muted-foreground"><span>{m.label}</span></div>
-                <div className={cn('num text-[16px] font-medium', typeof vs === 'number' && Math.abs(vs) > 0.03 && 'text-p5')}>{typeof vs === 'number' ? signedPct(vs) : '—'}</div>
-                <div className="text-[11.5px] text-muted-foreground">vs usual (from the engine)</div>
+              <div key={m.key} className="bg-background-primary-default p-2.5">
+                <div className="flex items-baseline justify-between text-caption-1-regular text-text-secondary"><span>{m.label}</span></div>
+                <div className={cx('num text-headline-medium', typeof vs === 'number' && Math.abs(vs) > 0.03 && 'text-status-rose-text')}>{typeof vs === 'number' ? signedPct(vs) : '—'}</div>
+                <div className="text-caption-2-regular text-text-secondary">vs usual (from the engine)</div>
               </div>
             )
           })}
         </div>
       )}
-      <p className="border-t border-border px-3 py-2 text-[11.5px] text-muted-foreground">Grey line: this farmer’s last readings of the same shift. Shaded band: the usual range. Red dot: this reading. SNF and CLR often move together because the analyser works one out from the other.</p>
+      <p className="border-t border-separator-border px-3 py-2 text-caption-2-regular text-text-secondary">Grey line: this farmer’s last readings of the same shift. Shaded band: the usual range. Red dot: this reading. SNF and CLR often move together because the analyser works one out from the other.</p>
     </Panel>
   )
 }
@@ -255,9 +255,9 @@ export function LinkedTests({ alert }: { alert: Alert }) {
   return (
     <Panel title="Rapid tests">
       {q.isLoading ? <Skeleton className="m-3 h-12" /> : q.error ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : !q.data?.length ? (
-        <p className="px-3 py-3 text-[12.5px] text-muted-foreground">No rapid test is linked to this case.</p>
+        <p className="px-3 py-3 text-caption-1-regular text-text-secondary">No rapid test is linked to this case.</p>
       ) : (
-        <ul className="divide-y divide-border">
+        <ul className="divide-y divide-separator-border">
           {q.data.map((t) => <RapidTestRow key={t.id} t={t} />)}
         </ul>
       )}
@@ -268,21 +268,21 @@ export function LinkedTests({ alert }: { alert: Alert }) {
 function RapidTestRow({ t }: { t: RapidTest }) {
   const p = t.proposed_reading
   return (
-    <li className="flex flex-col gap-1.5 px-3 py-2.5 text-[12.5px]">
+    <li className="flex flex-col gap-1.5 px-3 py-2.5 text-caption-1-regular">
       <div className="flex items-center gap-2">
-        <span className="font-medium capitalize">{t.analyte}</span>
+        <span className="capitalize text-body-2-medium">{t.analyte}</span>
         <Chip tone={t.result === 'positive' ? 'bad' : t.result === 'negative' ? 'ok' : 'warn'}>Entered by a person: {t.result}</Chip>
-        <span className="ml-auto text-muted-foreground">{fmtDateTime(t.tested_at)}</span>
+        <span className="ml-auto text-text-secondary">{fmtDateTime(t.tested_at)}</span>
       </div>
       {p ? (
-        <div className="flex flex-wrap items-center gap-2 rounded-[5px] bg-muted/50 px-2 py-1.5 text-muted-foreground">
-          <span>Strip photo, machine proposal: <span className="text-foreground">{String(p.result ?? 'none')}</span>{typeof p.confidence === 'number' && ` (${pct(p.confidence)} confidence)`}</span>
+        <div className="flex flex-wrap items-center gap-2 rounded-md bg-background-secondary-default px-2 py-1.5 text-text-secondary">
+          <span>Strip photo, machine proposal: <span className="text-text-primary">{String(p.result ?? 'none')}</span>{typeof p.confidence === 'number' && ` (${pct(p.confidence)} confidence)`}</span>
           <Chip tone={p.agrees_with_entered_result === false ? 'warn' : 'neutral'}>{agreeText(p.agrees_with_entered_result)}</Chip>
           {p.calibrated === false && <Chip title="No calibration run for this kit yet">Not calibrated</Chip>}
-          <span className="basis-full text-[11.5px]">The proposal never replaces the result that a person entered.</span>
+          <span className="basis-full text-caption-2-regular">The proposal never replaces the result that a person entered.</span>
         </div>
       ) : (
-        <span className="text-muted-foreground">{t.has_photo ? 'A photo is stored. No strip proposal.' : 'No strip photo.'} Kit lot {t.kit_lot ?? 'not recorded'}.</span>
+        <span className="text-text-secondary">{t.has_photo ? 'A photo is stored. No strip proposal.' : 'No strip photo.'} Kit lot {t.kit_lot ?? 'not recorded'}.</span>
       )}
     </li>
   )
@@ -294,12 +294,12 @@ export function LinkedLab({ alert }: { alert: Alert }) {
   return (
     <Panel title="Lab sample and results">
       {!alert.sample_id ? (
-        <p className="px-3 py-3 text-[12.5px] text-muted-foreground">No lab sample was recorded for this case.</p>
+        <p className="px-3 py-3 text-caption-1-regular text-text-secondary">No lab sample was recorded for this case.</p>
       ) : (
-        <div className="flex flex-col gap-2 px-3 py-3 text-[12.5px]">
-          <div className="flex items-center gap-2"><FlaskConical className="size-3.5 text-lab" aria-hidden /> Sample <span className="num font-medium">{alert.sample_id}</span></div>
+        <div className="flex flex-col gap-2 px-3 py-3 text-caption-1-regular">
+          <div className="flex items-center gap-2"><RiFlaskLine className="size-3.5 text-status-purple-text" aria-hidden /> Sample <span className="num text-body-2-medium">{alert.sample_id}</span></div>
           {q.isLoading ? <Skeleton className="h-10" /> : rows.length === 0 ? (
-            <p className="text-muted-foreground">Waiting for the lab to report.</p>
+            <p className="text-text-secondary">Waiting for the lab to report.</p>
           ) : (
             <ul className="flex flex-col gap-1.5">{rows.map((r) => <LabRow key={r.id} r={r} />)}</ul>
           )}
@@ -311,11 +311,11 @@ export function LinkedLab({ alert }: { alert: Alert }) {
 export const OUTCOME_LABEL: Record<LabResult['outcome'], string> = { within_limits: 'Within limits', outside_limits: 'Outside limits', inconclusive: 'Inconclusive' }
 function LabRow({ r }: { r: LabResult }) {
   return (
-    <li className="flex flex-wrap items-center gap-2 rounded-[5px] bg-muted/50 px-2 py-1.5">
-      <span className="font-medium">{r.test}</span>
+    <li className="flex flex-wrap items-center gap-2 rounded-md bg-background-secondary-default px-2 py-1.5">
+      <span className="text-body-2-medium">{r.test}</span>
       <Chip tone={r.outcome === 'outside_limits' ? 'bad' : r.outcome === 'within_limits' ? 'ok' : 'warn'}>{OUTCOME_LABEL[r.outcome]}</Chip>
-      {r.value !== null && <span className="num text-muted-foreground">{r.value} {r.unit}</span>}
-      <span className="ml-auto text-muted-foreground">{r.method ?? ''} {r.lab_ref ? `· ${r.lab_ref}` : ''} · {fmtDateTime(r.reported_at)}</span>
+      {r.value !== null && <span className="num text-text-secondary">{r.value} {r.unit}</span>}
+      <span className="ml-auto text-text-secondary">{r.method ?? ''} {r.lab_ref ? `· ${r.lab_ref}` : ''} · {fmtDateTime(r.reported_at)}</span>
     </li>
   )
 }
@@ -329,7 +329,7 @@ export function Timeline({ alert }: { alert: Alert }) {
     const eventIds = new Set<string>()
     for (const e of alert.events ?? []) {
       eventIds.add(e.at)
-      out.push({ key: e.id, at: e.at, title: <>{ACTION_LABEL[e.action]}: <span className="text-muted-foreground">{STATUS_LABEL[e.from]} → {STATUS_LABEL[e.to]}</span></>, sub: `${ROLE_LABEL[e.actor_role]}${e.note ? `. ${e.note}` : ''}` })
+      out.push({ key: e.id, at: e.at, title: <>{ACTION_LABEL[e.action]}: <span className="text-text-secondary">{STATUS_LABEL[e.from]} → {STATUS_LABEL[e.to]}</span></>, sub: `${ROLE_LABEL[e.actor_role]}${e.note ? `. ${e.note}` : ''}` })
     }
     if (alert.resolution) out.push({ key: 'resolution', at: alert.updated_at, title: <>Resolution: {RESOLUTION_LABEL[alert.resolution]}</> })
     for (const a of (audit.data ?? []) as AuditEntry[]) {
@@ -339,15 +339,15 @@ export function Timeline({ alert }: { alert: Alert }) {
     return out.sort((x, y) => (x.at < y.at ? -1 : 1))
   }, [alert, audit.data])
   return (
-    <Panel title="Timeline" action={<span className="text-[11.5px] text-muted-foreground">From the audit log</span>}>
+    <Panel title="Timeline" action={<span className="text-caption-2-regular text-text-secondary">From the audit log</span>}>
       <ol className="px-3 py-2">
         {items.map((it, i) => (
           <li key={it.key} className="relative flex gap-3 pb-3 last:pb-1">
             {i < items.length - 1 && <span className="absolute top-3.5 bottom-[-2px] left-[3.5px] w-px bg-border" aria-hidden />}
-            <span className="relative mt-[5px] size-[8px] shrink-0 rounded-full border border-muted-foreground bg-card" aria-hidden />
-            <div className="min-w-0 text-[12.5px]">
+            <span className="relative mt-[5px] size-[8px] shrink-0 rounded-full border border-muted-foreground bg-background-primary-default" aria-hidden />
+            <div className="min-w-0 text-caption-1-regular">
               <div>{it.title}</div>
-              <div className="text-[11.5px] text-muted-foreground">{fmtDateTime(it.at)} {it.sub && `· ${it.sub}`}</div>
+              <div className="text-caption-2-regular text-text-secondary">{fmtDateTime(it.at)} {it.sub && `· ${it.sub}`}</div>
             </div>
           </li>
         ))}
@@ -358,11 +358,11 @@ export function Timeline({ alert }: { alert: Alert }) {
 
 // ---------------------------------------------------------------- actions
 const ACTION_ICON: Record<AlertAction, ReactNode> = {
-  acknowledge: <Check aria-hidden />,
-  request_retest: <RotateCcw aria-hidden />,
-  lab_sample_taken: <FlaskConical aria-hidden />,
-  resolve: <Check aria-hidden />,
-  reopen: <X aria-hidden />,
+  acknowledge: <RiCheckLine aria-hidden />,
+  request_retest: <RiRestartLine aria-hidden />,
+  lab_sample_taken: <RiFlaskLine aria-hidden />,
+  resolve: <RiCheckLine aria-hidden />,
+  reopen: <RiCloseLine aria-hidden />,
 }
 export function CaseActions({ alert }: { alert: Alert }) {
   const { me } = useSession()
@@ -374,7 +374,7 @@ export function CaseActions({ alert }: { alert: Alert }) {
         const blocker = actionBlocker(me.role, alert.status, a)
         if (a === 'reopen' && alert.status !== 'resolved') return null
         return (
-          <Button key={a} size="sm" variant={a === 'resolve' ? 'default' : 'outline'} disabled={!!blocker} title={blocker ?? `${ACTION_LABEL[a]}. You confirm in the next step.`} onClick={() => request([alert], a)}>
+          <Button key={a} size="small" variant={a === 'resolve' ? 'primary' : 'secondary'} disabled={!!blocker} title={blocker ?? `${ACTION_LABEL[a]}. You confirm in the next step.`} onClick={() => request([alert], a)}>
             {ACTION_ICON[a]} {ACTION_LABEL[a]}
           </Button>
         )
@@ -386,7 +386,7 @@ export function CaseActions({ alert }: { alert: Alert }) {
 /** The facts of the case. Used in the side panel and on the case page. */
 export function CaseBody({ alert, wide = false }: { alert: Alert; wide?: boolean }) {
   return (
-    <div className={cn('flex flex-col gap-3', wide && 'lg:grid lg:grid-cols-2 lg:items-start')}>
+    <div className={cx('flex flex-col gap-3', wide && 'lg:grid lg:grid-cols-2 lg:items-start')}>
       <div className="flex flex-col gap-3">
         <Caveat />
         <Reasons alert={alert} />
@@ -406,7 +406,7 @@ export function CaseHeaderMeta({ alert, showId = true }: { alert: Alert; showId?
   const farmers = useFarmerCodes()
   const society = useSocietyName()
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-muted-foreground">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption-1-regular text-text-secondary">
       {showId && <span className="num">{shortId(alert.id)}</span>}
       <span>{society(alert.society_id)}</span>
       {farmers.byId.get(alert.farmer_id) && <span className="num">Farmer {farmers.byId.get(alert.farmer_id)}</span>}
@@ -418,8 +418,8 @@ export function CaseHeaderMeta({ alert, showId = true }: { alert: Alert; showId?
 
 export function OpenCaseLink({ id }: { id: string }) {
   return (
-    <Link to={`/cases/${id}`} className="t-fast inline-flex h-7 items-center gap-1 rounded-[6px] px-2 text-[12.5px] text-muted-foreground hover:bg-hover hover:text-foreground">
-      Open full case <ArrowUpRight className="size-3.5" aria-hidden />
+    <Link to={`/cases/${id}`} className="t-fast inline-flex h-7 items-center gap-1 rounded-md px-2 text-caption-1-regular text-text-secondary hover:bg-background-secondary-hover hover:text-text-primary">
+      Open full case <RiArrowRightUpLine className="size-3.5" aria-hidden />
     </Link>
   )
 }

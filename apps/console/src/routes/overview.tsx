@@ -22,15 +22,15 @@ function dayKey(offset: number) {
 function Kpi({ label, value, count, sub, to }: { label: string; value?: string; count?: number; sub?: string; to?: string }) {
   const body = (
     <div className="flex h-full flex-col gap-0.5 p-3">
-      <div className="text-[12px] text-muted-foreground">{label}</div>
-      <div className="num text-[24px] leading-8 font-medium tracking-tight">{count !== undefined ? <CountUp value={count} /> : value}</div>
-      {sub && <div className="text-[11.5px] text-muted-foreground">{sub}</div>}
+      <div className="text-caption-1-regular text-text-secondary">{label}</div>
+      <div className="num text-title-1-medium">{count !== undefined ? <CountUp value={count} /> : value}</div>
+      {sub && <div className="text-caption-2-regular text-text-secondary">{sub}</div>}
     </div>
   )
-  return to ? <Link to={to} className="t-fast block rounded-[8px] border border-border bg-card hover:bg-hover">{body}</Link> : <div className="rounded-[8px] border border-border bg-card">{body}</div>
+  return to ? <Link to={to} className="t-fast block rounded-xl border border-separator-border bg-background-primary-default hover:bg-background-secondary-hover">{body}</Link> : <div className="rounded-xl border border-separator-border bg-background-primary-default">{body}</div>
 }
 
-const tooltipStyle = { background: 'var(--popover)', border: '1px solid var(--border)', borderRadius: 6, fontSize: 12, color: 'var(--foreground)' }
+const tooltipStyle = { background: 'var(--color-background-primary-default)', border: '1px solid var(--color-separator-border)', borderRadius: 6, fontSize: 12, color: 'var(--color-text-primary)' }
 
 const HERO_LATTICE = { cols: 56, rows: 7, mask: 'rect' } as const
 
@@ -61,8 +61,8 @@ export default function Overview() {
 
   if (q.isLoading) return <LoadingBlock rows={8} label="Loading overview" />
   if (q.error) return <ErrorState error={q.error} onRetry={() => q.refetch()} />
-  const axis = { fontSize: 11, fill: 'var(--muted-foreground)' }
-  const grid = resolvedTheme === 'dark' ? 'oklch(1 0 0 / 7%)' : 'oklch(0.2 0.02 255 / 9%)'
+  const axis = { fontSize: 11, fill: 'var(--color-text-secondary)' }
+  const grid = resolvedTheme === 'dark' ? 'var(--color-separator-border)' : 'var(--color-separator-border)'
   const flagged = stats.total
   const activity = Math.min(1, Math.max(0.15, flagged / (period * 3.5)))
 
@@ -73,14 +73,14 @@ export default function Overview() {
       </PageHeader>
       <div className="min-h-0 flex-1 overflow-auto">
         <div className="mx-auto flex max-w-[1240px] flex-col gap-4 p-4">
-          <section className="relative flex flex-col gap-3 overflow-hidden rounded-[10px] border border-border bg-card p-4 sm:flex-row sm:items-center sm:justify-between" aria-label="Screening activity">
+          <section className="relative flex flex-col gap-3 overflow-hidden rounded-2xl border border-separator-border bg-background-primary-default p-4 sm:flex-row sm:items-center sm:justify-between" aria-label="Screening activity">
             <div className="max-w-md">
-              <h2 className="text-[15px] font-medium">Screening activity</h2>
-              <p className="mt-1 text-[13px] text-muted-foreground">
-                <span className="num text-foreground">{stats.total}</span> cases in {period} days. <span className="num text-foreground">{stats.attention}</span> need attention and <span className="num text-foreground">{stats.escalated}</span> wait for a person. A signal is not proof.
+              <h2 className="text-headline-medium">Screening activity</h2>
+              <p className="mt-1 text-body-2-regular text-text-secondary">
+                <span className="num text-text-primary">{stats.total}</span> cases in {period} days. <span className="num text-text-primary">{stats.attention}</span> need attention and <span className="num text-text-primary">{stats.escalated}</span> wait for a person. A signal is not proof.
               </p>
             </div>
-            <Dots pattern="wave" lattice={HERO_LATTICE} size={63} color="var(--brand)" value={activity} className="max-w-full shrink-0 overflow-hidden" />
+            <Dots pattern="wave" lattice={HERO_LATTICE} size={63} color="var(--color-accent-500)" value={activity} className="max-w-full shrink-0 overflow-hidden" />
           </section>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
             <Kpi label="Cases in period" count={stats.total} sub={`${stats.active} still open`} to="/cases" />
@@ -97,15 +97,15 @@ export default function Overview() {
                     <CartesianGrid stroke={grid} vertical={false} />
                     <XAxis dataKey="day" tick={axis} tickLine={false} axisLine={false} interval={period > 14 ? 3 : 0} />
                     <YAxis tick={axis} tickLine={false} axisLine={false} allowDecimals={false} />
-                    <Tooltip cursor={{ fill: 'var(--hover)' }} contentStyle={tooltipStyle} />
-                    <Bar dataKey="high" name="High or urgent" stackId="a" fill="var(--p5)" radius={[0, 0, 0, 0]} isAnimationActive={false} />
-                    <Bar dataKey="medium" name="Medium" stackId="a" fill="var(--p3)" isAnimationActive={false} />
-                    <Bar dataKey="low" name="Low" stackId="a" fill="var(--p2)" radius={[2, 2, 0, 0]} isAnimationActive={false} />
+                    <Tooltip cursor={{ fill: 'var(--color-background-secondary-hover)' }} contentStyle={tooltipStyle} />
+                    <Bar dataKey="high" name="High or urgent" stackId="a" fill="var(--color-status-rose-text)" radius={[0, 0, 0, 0]} isAnimationActive={false} />
+                    <Bar dataKey="medium" name="Medium" stackId="a" fill="var(--color-status-yellow-text)" isAnimationActive={false} />
+                    <Bar dataKey="low" name="Low" stackId="a" fill="var(--color-text-secondary)" radius={[2, 2, 0, 0]} isAnimationActive={false} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
-              <div className="flex gap-4 px-3 pb-2 text-[11.5px] text-muted-foreground">
-                {[['var(--p5)', 'High or urgent'], ['var(--p3)', 'Medium'], ['var(--p2)', 'Low']].map(([c, l]) => <span key={l} className="inline-flex items-center gap-1.5"><span className="size-2 rounded-[2px]" style={{ background: c }} />{l}</span>)}
+              <div className="flex gap-4 px-3 pb-2 text-caption-2-regular text-text-secondary">
+                {[['var(--color-status-rose-text)', 'High or urgent'], ['var(--color-status-yellow-text)', 'Medium'], ['var(--color-text-secondary)', 'Low']].map(([c, l]) => <span key={l} className="inline-flex items-center gap-1.5"><span className="size-2 rounded-xs" style={{ background: c }} />{l}</span>)}
               </div>
             </Panel>
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-1">
@@ -113,10 +113,10 @@ export default function Overview() {
                 <ul className="flex flex-col gap-1.5 p-3">
                   {[5, 4, 3, 2, 1].map((p) => (
                     <li key={p}>
-                      <Link to={`/cases?priority=${p}`} className="t-fast flex items-center gap-2 rounded px-1 py-0.5 text-[12.5px] hover:bg-hover">
+                      <Link to={`/cases?priority=${p}`} className="t-fast flex items-center gap-2 rounded px-1 py-0.5 text-caption-1-regular hover:bg-background-secondary-hover">
                         <PriorityIcon priority={p} /> <span className="w-16">{PRIORITY_LABEL[p]}</span>
-                        <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted"><span className="block h-full rounded-full" style={{ width: `${(stats.byPriority[p]! / Math.max(1, stats.total)) * 100}%`, background: `var(--p${Math.max(2, p)})` }} /></span>
-                        <span className="num w-6 text-right text-muted-foreground">{stats.byPriority[p]}</span>
+                        <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-background-secondary-default"><span className="block h-full rounded-full" style={{ width: `${(stats.byPriority[p]! / Math.max(1, stats.total)) * 100}%`, background: `var(--color-chart-${Math.max(1, Math.min(5, p + 1))})` }} /></span>
+                        <span className="num w-6 text-right text-text-secondary">{stats.byPriority[p]}</span>
                       </Link>
                     </li>
                   ))}
@@ -126,8 +126,8 @@ export default function Overview() {
                 <ul className="flex flex-col gap-1 p-3">
                   {STATUSES.map((s) => (
                     <li key={s}>
-                      <Link to={`/cases?status=${s}`} className="t-fast flex items-center gap-2 rounded px-1 py-0.5 text-[12.5px] hover:bg-hover">
-                        <StatusIcon status={s} /> <span className="flex-1">{STATUS_LABEL[s]}</span><span className="num text-muted-foreground">{stats.byStatus[s]}</span>
+                      <Link to={`/cases?status=${s}`} className="t-fast flex items-center gap-2 rounded px-1 py-0.5 text-caption-1-regular hover:bg-background-secondary-hover">
+                        <StatusIcon status={s} /> <span className="flex-1">{STATUS_LABEL[s]}</span><span className="num text-text-secondary">{stats.byStatus[s]}</span>
                       </Link>
                     </li>
                   ))}
@@ -136,18 +136,18 @@ export default function Overview() {
             </div>
           </div>
           <div className="grid gap-4 lg:grid-cols-2">
-            <Panel title="Needs attention" action={<Link to="/cases?attn=1&group=priority" className="text-[12px] text-muted-foreground hover:text-foreground">View all</Link>}>
+            <Panel title="Needs attention" action={<Link to="/cases?attn=1&group=priority" className="text-caption-1-regular text-text-secondary hover:text-text-primary">View all</Link>}>
               {queue.length === 0 ? <EmptyState title="Nothing needs attention" figure="drawer">High and urgent cases show here until a person acts.</EmptyState> : (
-                <ul className="divide-y divide-border/60">
+                <ul className="divide-y divide-separator-border">
                   {queue.map((a) => (
                     <li key={a.id}>
-                      <Link to={`/cases?peek=${a.id}&attn=1&group=priority`} className="t-fast flex min-h-9 items-center gap-2 px-3 py-1 text-[13px] hover:bg-hover">
-                        <PriorityIcon priority={priorityOf(a)} /> <span className="num w-[56px] shrink-0 whitespace-nowrap text-[12px] text-muted-foreground">{shortId(a.id)}</span>
+                      <Link to={`/cases?peek=${a.id}&attn=1&group=priority`} className="t-fast flex min-h-9 items-center gap-2 px-3 py-1 text-body-2-regular hover:bg-background-secondary-hover">
+                        <PriorityIcon priority={priorityOf(a)} /> <span className="num w-[56px] shrink-0 whitespace-nowrap text-caption-1-regular text-text-secondary">{shortId(a.id)}</span>
                         <StatusIcon status={a.status} />
                         <span className="min-w-0 flex-1 truncate">{caseTitle(a)}</span>
                         {isEscalated(a) && <EscalatedMark />}
-                        <span className="hidden truncate text-[12px] text-muted-foreground sm:block sm:max-w-[110px]">{societyName(a.society_id)}</span>
-                        <span className="num w-7 text-right text-[12px] text-muted-foreground">{ago(a.updated_at)}</span>
+                        <span className="hidden truncate text-caption-1-regular text-text-secondary sm:block sm:max-w-[110px]">{societyName(a.society_id)}</span>
+                        <span className="num w-7 text-right text-caption-1-regular text-text-secondary">{ago(a.updated_at)}</span>
                       </Link>
                     </li>
                   ))}
@@ -157,29 +157,29 @@ export default function Overview() {
             <div className="flex flex-col gap-4">
               <Panel title="Analyser drift notices" action={<Chip>{mode === 'demo' ? 'Sample' : 'From M4 output'}</Chip>}>
                 {meta.data && meta.data.drift.length > 0 ? (
-                  <ul className="divide-y divide-border/60">
+                  <ul className="divide-y divide-separator-border">
                     {meta.data.drift.map((d) => (
-                      <li key={d.unit + d.metric} className="flex items-center gap-3 px-3 py-2 text-[12.5px]">
-                        <div className="min-w-0 flex-1"><div className="truncate font-medium">{d.unit}</div><div className="text-muted-foreground">{d.metric.toUpperCase()} reads {d.bias > 0 ? 'high' : 'low'} against the reference since {d.detected_on}</div></div>
-                        <div className="num text-right"><div className="font-medium">{d.bias > 0 ? '+' : ''}{d.bias.toFixed(2)} pp</div><div className="text-[11.5px] text-muted-foreground">95% CI {d.ci_low.toFixed(2)} to {d.ci_high.toFixed(2)}</div></div>
+                      <li key={d.unit + d.metric} className="flex items-center gap-3 px-3 py-2 text-caption-1-regular">
+                        <div className="min-w-0 flex-1"><div className="truncate text-body-2-medium">{d.unit}</div><div className="text-text-secondary">{d.metric.toUpperCase()} reads {d.bias > 0 ? 'high' : 'low'} against the reference since {d.detected_on}</div></div>
+                        <div className="num text-right"><div className="text-body-2-medium">{d.bias > 0 ? '+' : ''}{d.bias.toFixed(2)} pp</div><div className="text-caption-2-regular text-text-secondary">95% CI {d.ci_low.toFixed(2)} to {d.ci_high.toFixed(2)}</div></div>
                       </li>
                     ))}
                   </ul>
-                ) : <p className="px-3 py-4 text-[12.5px] text-muted-foreground">The API has no drift data. Load the M4 output in <Link to="/experiments" className="text-brand">Experiments</Link> to review drift.</p>}
+                ) : <p className="px-3 py-4 text-caption-1-regular text-text-secondary">The API has no drift data. Load the M4 output in <Link to="/experiments" className="text-status-blue-text">Experiments</Link> to review drift.</p>}
               </Panel>
               <Panel title="Route and facility clusters, common-mode shifts">
                 {meta.data && meta.data.routes.length > 0 ? (
-                  <ul className="divide-y divide-border/60">
+                  <ul className="divide-y divide-separator-border">
                     {meta.data.routes.map((r) => (
-                      <li key={r.id} className="flex gap-3 px-3 py-2 text-[12.5px]">
-                        <div className="min-w-0 flex-1"><div className="flex items-center gap-2 font-medium">{r.label}<Chip tone={r.pattern === 'route' ? 'warn' : 'neutral'}>{r.pattern === 'common_mode' ? 'Common mode' : r.pattern === 'route' ? 'Route pattern' : 'Facility'}</Chip></div><div className="text-muted-foreground">{r.note}</div></div>
-                        <div className="num text-right text-[12px]"><span className="text-[15px] font-medium">{r.pct_flagged}%</span><div className="text-muted-foreground">flagged</div></div>
+                      <li key={r.id} className="flex gap-3 px-3 py-2 text-caption-1-regular">
+                        <div className="min-w-0 flex-1"><div className="flex items-center gap-2 text-body-2-medium">{r.label}<Chip tone={r.pattern === 'route' ? 'warn' : 'neutral'}>{r.pattern === 'common_mode' ? 'Common mode' : r.pattern === 'route' ? 'Route pattern' : 'Facility'}</Chip></div><div className="text-text-secondary">{r.note}</div></div>
+                        <div className="num text-right text-caption-1-regular"><span className="text-headline-medium">{r.pct_flagged}%</span><div className="text-text-secondary">flagged</div></div>
                       </li>
                     ))}
                   </ul>
-                ) : <p className="px-3 py-4 text-[12.5px] text-muted-foreground">Route and facility patterns come from the monthly pipeline, not from this API.</p>}
+                ) : <p className="px-3 py-4 text-caption-1-regular text-text-secondary">Route and facility patterns come from the monthly pipeline, not from this API.</p>}
                 {common.length > 0 && (
-                  <p className="border-t border-border px-3 py-2 text-[12px] text-muted-foreground">Society-wide shift noted on {common.length} {common.length === 1 ? 'society' : 'societies'}: {common.slice(0, 3).map(([id, n]) => `${societyName(id)} (${n})`).join(', ')}.</p>
+                  <p className="border-t border-separator-border px-3 py-2 text-caption-1-regular text-text-secondary">Society-wide shift noted on {common.length} {common.length === 1 ? 'society' : 'societies'}: {common.slice(0, 3).map(([id, n]) => `${societyName(id)} (${n})`).join(', ')}.</p>
                 )}
               </Panel>
             </div>

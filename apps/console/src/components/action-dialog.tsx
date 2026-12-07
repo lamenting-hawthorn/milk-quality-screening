@@ -1,12 +1,12 @@
 // One place for every case action. A person always confirms. The server checks the rule again.
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
-import { Loader2 } from 'lucide-react'
+import { RiLoader4Line } from '@remixicon/react'
 import type { Alert, AlertAction, Resolution } from '../api/types'
 import { ApiError } from '../api/client'
 import { useAlertAction } from '../api/queries'
 import { useSession } from '../api/session'
 import { ACTION_LABEL, actionBlocker, RESOLUTIONS, shortId, STATUS_LABEL, TRANSITIONS } from '@/lib/domain'
-import { Button } from '@/components/ui/button'
+import { Button } from '@/components/base/buttons/button'
 import { Modal } from './modal'
 import { toast } from '@/components/base/toast/toast'
 import { Callout, Field, inputClass } from './kit'
@@ -90,11 +90,11 @@ function ActionDialog({ pending, onClose, onDone }: { pending: Pending; onClose:
       description={CONFIRM_HELP[action]}
       footer={
         <>
-          <Button variant="ghost" size="sm" onClick={onClose} disabled={busy}>
+          <Button variant="ghost" size="small" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
-          <Button size="sm" onClick={submit} disabled={!ready || busy} data-testid="confirm-action">
-            {busy && <Loader2 className="animate-spin" aria-hidden />}
+          <Button size="small" onClick={submit} disabled={!ready || busy} data-testid="confirm-action">
+            {busy && <RiLoader4Line className="animate-spin" aria-hidden />}
             Confirm {label.toLowerCase()}
           </Button>
         </>
@@ -114,7 +114,7 @@ function ActionDialog({ pending, onClose, onDone }: { pending: Pending; onClose:
           </Callout>
         )}
         {!single && eligible.length > 1 && (
-          <p className="text-[12.5px] text-muted-foreground">
+          <p className="text-caption-1-regular text-text-secondary">
             From {[...new Set(eligible.map((a) => STATUS_LABEL[a.status]))].join(', ')} to {STATUS_LABEL[TRANSITIONS[action][eligible[0]!.status]!]}.
           </p>
         )}
@@ -138,11 +138,11 @@ function ActionDialog({ pending, onClose, onDone }: { pending: Pending; onClose:
         <Field label="Note (optional)" htmlFor="note">
           <textarea id="note" className={`${inputClass} h-20 resize-none py-1.5`} value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} placeholder="Do not write a farmer name or phone number." />
         </Field>
-        <p className="text-[11.5px] text-muted-foreground">This is saved in the audit log with your role. The server checks that your role may do it.</p>
+        <p className="text-caption-2-regular text-text-secondary">This is saved in the audit log with your role. The server checks that your role may do it.</p>
         {errors.length > 0 && (
-          <div role="alert" className="rounded-[6px] border border-p5/30 bg-p5/10 px-3 py-2 text-[12.5px]">
-            <div className="font-medium">The server did not accept {errors.length} {errors.length === 1 ? 'case' : 'cases'}.</div>
-            <ul className="mt-1 list-disc pl-4 text-muted-foreground">
+          <div role="alert" className="rounded-md border border-status-rose-text/30 bg-status-rose-background px-3 py-2 text-caption-1-regular">
+            <div className="text-body-2-medium">The server did not accept {errors.length} {errors.length === 1 ? 'case' : 'cases'}.</div>
+            <ul className="mt-1 list-disc pl-4 text-text-secondary">
               {errors.slice(0, 5).map((e) => (
                 <li key={e.id}>
                   {shortId(e.id)}: {e.message}
